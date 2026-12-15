@@ -1,14 +1,23 @@
 name: Check
+run-name: 'Control · ${{ inputs.revision }}'
 on:
   workflow_dispatch:
-  pull_request:
-    branches: [main, v4/next-minor, v4/next-major]
-  push:
-    branches: [main, v4/next-minor, v4/next-major]
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+    inputs:
+      revision:
+        required: true
+        type: choice
+        options:
+          - '0029d511f3135e7c5f35d574de0b8efd325fcb48'
+          - '72179d2333140db9e6d007089929c2fc51818ab7'
+          - 'e7406b8757e41e4c08088388e0143a2447b4a29d'
+          - 'c663c3a8fcb96faf98e40fb19845f7d6c559fdfd'
+          - '7e44af16a18e3cf107b567ccf0849d54f75493b9'
+          - 'bbe54717a270391f7a84cb82866cfa1275e11820'
+          - '9dac99a69093c60096014bc400316fd6fa023baa'
+          - '4f2ab18876d3dfe9cc2de12bd559b837ba495a37'
+          - '0132785f54243a10e8893c9b252c8dafa3d9c95e'
+          - '2528d27c55f0184a739872c1df7a4bc465bffa88'
+          - '1d63cd583bc7b328269d07abee9e9f94465b7068'
 
 permissions: {}
 
@@ -21,6 +30,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.revision }}
       - name: Install dependencies
         uses: ./.github/actions/setup
       - name: Lint
@@ -42,7 +53,7 @@ jobs:
   # Separate timeout budgets leave headroom for runners that are 2-3x slower than usual.
   types-matrix:
     name: Types (${{ matrix.name }})
-    runs-on: namespace-profile-linux-small
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     timeout-minutes: 15
@@ -71,6 +82,8 @@ jobs:
             command: pnpm exec tsc -b packages/platform/cloudflare/tsconfig.alchemy.json --builders 1 --checkers 2
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.revision }}
       - name: Install dependencies
         uses: ./.github/actions/setup
         with:
@@ -98,13 +111,15 @@ jobs:
 
   build:
     name: Build
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: read
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.revision }}
       - name: Install dependencies
         uses: ./.github/actions/setup
         with:
@@ -117,13 +132,15 @@ jobs:
 
   bundle:
     name: Bundle
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: read
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.revision }}
       - name: Install dependencies
         uses: ./.github/actions/setup
         with:
@@ -132,7 +149,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           path: base
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ fromJSON('{"0029d511f3135e7c5f35d574de0b8efd325fcb48":"b40bfaa4819c2122374fa6512882973e306abcc9","72179d2333140db9e6d007089929c2fc51818ab7":"0029d511f3135e7c5f35d574de0b8efd325fcb48","e7406b8757e41e4c08088388e0143a2447b4a29d":"72179d2333140db9e6d007089929c2fc51818ab7","c663c3a8fcb96faf98e40fb19845f7d6c559fdfd":"e7406b8757e41e4c08088388e0143a2447b4a29d","7e44af16a18e3cf107b567ccf0849d54f75493b9":"c663c3a8fcb96faf98e40fb19845f7d6c559fdfd","bbe54717a270391f7a84cb82866cfa1275e11820":"7e44af16a18e3cf107b567ccf0849d54f75493b9","9dac99a69093c60096014bc400316fd6fa023baa":"bbe54717a270391f7a84cb82866cfa1275e11820","4f2ab18876d3dfe9cc2de12bd559b837ba495a37":"9dac99a69093c60096014bc400316fd6fa023baa","0132785f54243a10e8893c9b252c8dafa3d9c95e":"4f2ab18876d3dfe9cc2de12bd559b837ba495a37","2528d27c55f0184a739872c1df7a4bc465bffa88":"0132785f54243a10e8893c9b252c8dafa3d9c95e","1d63cd583bc7b328269d07abee9e9f94465b7068":"2528d27c55f0184a739872c1df7a4bc465bffa88"}')[inputs.revision] }}
       - name: Set strip internals config
         run: |
           sed -i 's/"stripInternal": false/"stripInternal": true/' tsconfig.base.json
@@ -156,7 +173,7 @@ jobs:
           fi
           node ./packages/effect/benchmark/ui/bundle-size/run.mjs --base "${ui_base}" --output ui-stats.txt
       - name: Upload stats artifact
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: bundle-stats
@@ -176,6 +193,8 @@ jobs:
         working-directory: packages/tools/dprint
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.revision }}
       - name: Install dependencies
         uses: ./.github/actions/setup
         with:
@@ -188,7 +207,7 @@ jobs:
 
   test:
     name: Test (${{ matrix.runtime }})
-    runs-on: namespace-profile-linux-default
+    runs-on: ubuntu-latest
     env:
       EFFECT_INTEGRATION_TESTS: "1"
       # MSSQL integration tests are too flaky for CI; run them locally instead.
@@ -208,7 +227,9 @@ jobs:
             bun: ""
             # The effect/ui suites run in jobs of their own below, as one run of
             # everything exceeds this runner's memory.
-            command: EFFECT_UI_TESTS=0 pnpm test --max-concurrency=10
+            command: >-
+              ( rc=0; EFFECT_UI_TESTS=0 pnpm test --max-concurrency=10 packages/effect/test/cli/completions/completions.test.ts || rc=$?;
+              EFFECT_UI_TESTS=0 pnpm test --max-concurrency=10 --exclude="**/cli/completions/completions.test.ts" || rc=$?; exit "$rc" )
           # Node 25 and older handle upgrade request bodies differently.
           - runtime: Node 24 (platform-node)
             node: 24
@@ -246,7 +267,9 @@ jobs:
             deno: v2.9.6
             bun: ""
             pg-lifecycle: true
-            command: EFFECT_UI_TESTS=0 deno task test --max-concurrency=10
+            command: >-
+              ( rc=0; EFFECT_UI_TESTS=0 deno task test --max-concurrency=10 packages/effect/test/cli/completions/completions.test.ts || rc=$?;
+              EFFECT_UI_TESTS=0 deno task test --max-concurrency=10 --exclude="**/cli/completions/completions.test.ts" || rc=$?; exit "$rc" )
           - runtime: Deno (effect/ui)
             deno: v2.9.6
             bun: ""
@@ -255,13 +278,17 @@ jobs:
             deno: ""
             bun: 1.4.5
             pg-lifecycle: true
-            command: EFFECT_UI_TESTS=0 bun run --bun vitest run --max-concurrency=10
+            command: >-
+              ( rc=0; EFFECT_UI_TESTS=0 bun run --bun vitest run --max-concurrency=10 packages/effect/test/cli/completions/completions.test.ts || rc=$?;
+              EFFECT_UI_TESTS=0 bun run --bun vitest run --max-concurrency=10 --exclude="**/cli/completions/completions.test.ts" || rc=$?; exit "$rc" )
           - runtime: Bun (effect/ui)
             deno: ""
             bun: 1.4.5
             command: bun run --bun vitest run --project effect --project effect-isolated test/ui/ --max-concurrency=10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.revision }}
 
       - name: Pre-pull test container images
         run: |
@@ -318,12 +345,14 @@ jobs:
 
   test-node-minimum:
     name: Test (Node 22.19.0 minimum)
-    runs-on: namespace-profile-linux-default
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.revision }}
       - name: Install dependencies
         uses: ./.github/actions/setup
         with:
@@ -333,12 +362,14 @@ jobs:
 
   doctest:
     name: Test (Documentation)
-    runs-on: namespace-profile-linux-small
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.revision }}
       - name: Install dependencies
         uses: ./.github/actions/setup
       - name: Test Documentation
@@ -352,6 +383,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.revision }}
       - name: Install dependencies
         uses: ./.github/actions/setup
       - name: Install Chromium
