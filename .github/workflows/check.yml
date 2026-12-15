@@ -1,194 +1,30 @@
 name: Check
+run-name: 'Smithers · ${{ inputs.revision }}'
 on:
   workflow_dispatch:
-  pull_request:
-    branches: [main, v4/next-minor, v4/next-major]
-  push:
-    branches: [main, v4/next-minor, v4/next-major]
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+    inputs:
+      revision:
+        required: true
+        type: choice
+        options:
+          - '0029d511f3135e7c5f35d574de0b8efd325fcb48'
+          - '72179d2333140db9e6d007089929c2fc51818ab7'
+          - 'e7406b8757e41e4c08088388e0143a2447b4a29d'
+          - 'c663c3a8fcb96faf98e40fb19845f7d6c559fdfd'
+          - '7e44af16a18e3cf107b567ccf0849d54f75493b9'
+          - 'bbe54717a270391f7a84cb82866cfa1275e11820'
+          - '9dac99a69093c60096014bc400316fd6fa023baa'
+          - '4f2ab18876d3dfe9cc2de12bd559b837ba495a37'
+          - '0132785f54243a10e8893c9b252c8dafa3d9c95e'
+          - '2528d27c55f0184a739872c1df7a4bc465bffa88'
+          - '1d63cd583bc7b328269d07abee9e9f94465b7068'
 
 permissions: {}
 
 jobs:
-  static-checks:
-    name: Static
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - name: Install dependencies
-        uses: ./.github/actions/setup
-      - name: Lint
-        run: pnpm lint
-      - name: Check JSDoc
-        run: pnpm jsdocs --check
-      - name: Check circular dependencies
-        run: pnpm circular
-      - name: Generate AI documentation
-        run: pnpm ai-docgen
-      - name: Verify AI documentation is up-to-date
-        run: |
-          if [ -n "$(git status --short)" ]; then
-            git status --short
-            echo "Run 'pnpm ai-docgen' and commit generated changes."
-            exit 1
-          fi
-
-  # Separate timeout budgets leave headroom for runners that are 2-3x slower than usual.
-  types-matrix:
-    name: Types (${{ matrix.name }})
-    runs-on: namespace-profile-linux-small
-    permissions:
-      contents: read
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # CI type checks with the official compiler; `pnpm check` runs tsrs locally.
-          # Check and Alchemy build one project at a time with two checkers. In
-          # parallel, the larger projects together exceed this runner's memory.
-          - name: Check
-            deno: ""
-            command: pnpm check-tsc --builders 1 --checkers 2
-          - name: Deno
-            deno: v2.9.6
-            command: deno check .
-          # Keep these versions in sync with the `test-types` target in package.json.
-          - name: Tests TS 5.9
-            deno: ""
-            command: pnpm test-types --target 5.9
-          - name: Tests TS 6.0
-            deno: ""
-            command: pnpm test-types --target 6.0
-          - name: Alchemy
-            deno: ""
-            command: pnpm exec tsc -b packages/platform/cloudflare/tsconfig.alchemy.json --builders 1 --checkers 2
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - name: Install dependencies
-        uses: ./.github/actions/setup
-        with:
-          deno-version: ${{ matrix.deno }}
-      - run: ${{ matrix.command }}
-        env:
-          # Leave memory headroom for the runner by collecting the Go heap earlier.
-          GOMEMLIMIT: 4GiB
-          TSTYCHE_FETCH_TIMEOUT: "120"
-
-  # Keeps the required `Types` status check covering every job above.
-  types:
-    name: Types
-    needs: types-matrix
-    if: always()
-    runs-on: ubuntu-latest
-    permissions: {}
-    timeout-minutes: 5
-    steps:
-      - name: Check type jobs
-        if: needs.types-matrix.result != 'success'
-        run: |
-          echo "Type checks finished with result: ${{ needs.types-matrix.result }}"
-          exit 1
-
-  build:
-    name: Build
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - name: Install dependencies
-        uses: ./.github/actions/setup
-        with:
-          rust: true
-      - name: Set strip internals config
-        run: |
-          sed -i 's/"stripInternal": false/"stripInternal": true/' tsconfig.base.json
-      - run: pnpm build
-      - run: pnpm check-dist-types
-
-  bundle:
-    name: Bundle
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - name: Install dependencies
-        uses: ./.github/actions/setup
-        with:
-          rust: true
-      - name: Clone base ref
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          path: base
-          ref: ${{ github.event.pull_request.base.sha }}
-      - name: Set strip internals config
-        run: |
-          sed -i 's/"stripInternal": false/"stripInternal": true/' tsconfig.base.json
-          sed -i 's/"stripInternal": false/"stripInternal": true/' base/tsconfig.base.json
-      - name: Build
-        run: |
-          pnpm build
-          cd base
-          pnpm install
-          pnpm build
-      - name: Compare bundle size
-        run: node ./packages/tools/bundle/src/bin.ts compare --base-dir base/packages/tools/bundle/fixtures
-      - name: Compare UI bundle size
-        run: |
-          ui_base_dir="$(mktemp -d "${{ runner.temp }}/ui-base.XXXXXX")"
-          trap 'rm -rf "${ui_base_dir}"' EXIT
-          ui_base="${ui_base_dir}/base.json"
-          if ! GITHUB_STEP_SUMMARY="" node ./packages/effect/benchmark/ui/bundle-size/run.mjs --package base/packages/effect --json "${ui_base}"; then
-            rm -f "${ui_base}"
-            echo "::warning::Base UI bundle size measurement was unavailable; reporting HEAD measurements without base deltas."
-          fi
-          node ./packages/effect/benchmark/ui/bundle-size/run.mjs --base "${ui_base}" --output ui-stats.txt
-      - name: Upload stats artifact
-        if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: bundle-stats
-          path: |
-            stats.txt
-            ui-stats.txt
-          if-no-files-found: error
-
-  dprint:
-    name: dprint plugin
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: packages/tools/dprint
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - name: Install dependencies
-        uses: ./.github/actions/setup
-        with:
-          rust: true
-      - run: cargo fmt --check
-      - run: pnpm test
-      - run: pnpm build
-      # Runs plugin.wasm ahead of dprint-plugin-typescript with the dprint CLI.
-      - run: pnpm test-cli
-
   test:
     name: Test (${{ matrix.runtime }})
-    runs-on: namespace-profile-linux-default
+    runs-on: ubuntu-latest
     env:
       EFFECT_INTEGRATION_TESTS: "1"
       # MSSQL integration tests are too flaky for CI; run them locally instead.
@@ -203,111 +39,300 @@ jobs:
       matrix:
         include:
           - runtime: Node
+            slug: node
             node: ""
             deno: ""
             bun: ""
-            # The effect/ui suites run in jobs of their own below, as one run of
-            # everything exceeds this runner's memory.
-            command: EFFECT_UI_TESTS=0 pnpm test --max-concurrency=10
-          # Node 25 and older handle upgrade request bodies differently.
+            command: >-
+              ( rc=0; spec=packages/effect/test/cli/completions/completions.test.ts;
+              tmp=$(mktemp -d);
+              trap 'if [ -f "$tmp/ran" ]; then mv "$tmp/ran" "$spec"; fi; rmdir "$tmp"' EXIT;
+              EFFECT_UI_TESTS=0 pnpm test --max-concurrency=10 --sequence.concurrent=false "$spec" || rc=$?;
+              mv "$spec" "$tmp/ran" || exit 1;
+              EFFECT_UI_TESTS=0 pnpm test --max-concurrency=10 || rc=$?; exit "$rc" )
+          - runtime: Bun
+            slug: bun
+            node: ""
+            deno: ""
+            bun: 1.4.5
+            pg-lifecycle: true
+            command: >-
+              ( rc=0; spec=packages/effect/test/cli/completions/completions.test.ts;
+              tmp=$(mktemp -d);
+              trap 'if [ -f "$tmp/ran" ]; then mv "$tmp/ran" "$spec"; fi; rmdir "$tmp"' EXIT;
+              EFFECT_UI_TESTS=0 bun run --bun vitest run --max-concurrency=10 --sequence.concurrent=false "$spec" || rc=$?;
+              mv "$spec" "$tmp/ran" || exit 1;
+              EFFECT_UI_TESTS=0 bun run --bun vitest run --max-concurrency=10 || rc=$?; exit "$rc" )
+          - runtime: Deno
+            slug: deno
+            node: ""
+            deno: v2.9.6
+            bun: ""
+            pg-lifecycle: true
+            command: >-
+              ( rc=0; spec=packages/effect/test/cli/completions/completions.test.ts;
+              tmp=$(mktemp -d);
+              trap 'if [ -f "$tmp/ran" ]; then mv "$tmp/ran" "$spec"; fi; rmdir "$tmp"' EXIT;
+              EFFECT_UI_TESTS=0 deno task test --max-concurrency=10 --sequence.concurrent=false "$spec" || rc=$?;
+              mv "$spec" "$tmp/ran" || exit 1;
+              EFFECT_UI_TESTS=0 deno task test --max-concurrency=10 || rc=$?; exit "$rc" )
           - runtime: Node 24 (platform-node)
+            slug: node24-platform
             node: 24
             deno: ""
             bun: ""
             command: pnpm vitest run --project @effect/platform-node --max-concurrency=10
-          # The effect/ui tests under each render flush policy (see `TestHost.layer`).
           - runtime: Node (effect/ui, flush queued)
+            slug: node-ui-queued
             node: ""
             deno: ""
             bun: ""
             flush: queued
             command: pnpm test-ui
           - runtime: Node (effect/ui, flush first)
+            slug: node-ui-first
             node: ""
             deno: ""
             bun: ""
             flush: first
             command: pnpm test-ui
           - runtime: Node (effect/ui, flush last)
+            slug: node-ui-last
             node: ""
             deno: ""
             bun: ""
             flush: last
             command: pnpm test-ui
           - runtime: Node (effect/ui, flush 1)
+            slug: node-ui-1
             node: ""
             deno: ""
             bun: ""
             flush: "1"
             command: pnpm test-ui
-          # One Deno or Bun run of everything exceeds the runner's memory, so the
-          # effect/ui tests get their own job. The host packages are Node-only.
-          - runtime: Deno
-            deno: v2.9.6
-            bun: ""
-            pg-lifecycle: true
-            command: EFFECT_UI_TESTS=0 deno task test --max-concurrency=10
           - runtime: Deno (effect/ui)
+            slug: deno-ui
+            node: ""
             deno: v2.9.6
             bun: ""
             command: deno task test --project effect --project effect-isolated test/ui/ --max-concurrency=10
-          - runtime: Bun
-            deno: ""
-            bun: 1.4.5
-            pg-lifecycle: true
-            command: EFFECT_UI_TESTS=0 bun run --bun vitest run --max-concurrency=10
           - runtime: Bun (effect/ui)
+            slug: bun-ui
+            node: ""
             deno: ""
             bun: 1.4.5
             command: bun run --bun vitest run --project effect --project effect-isolated test/ui/ --max-concurrency=10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-
-      - name: Pre-pull test container images
+        with:
+          ref: ${{ inputs.revision }}
+      - name: Resolve Node >= 22.19.0 for Smithers CI
+        id: smthrs-node
+        shell: bash
         run: |
-          docker pull ghcr.io/tursodatabase/libsql-server:main &
-          docker pull postgres:14-alpine &
-          docker pull mysql:lts &
-          docker pull vitess/vttestserver:mysql80 &
-          docker pull redis:alpine &
-          docker pull coredns/coredns:1.14.7 &
-          wait
 
+          set -euo pipefail
+          check_node() {
+            local bin="$1"
+            [ -x "$bin" ] || return 1
+            "$bin" -e 'const [maj,min]=process.versions.node.split(".").map(Number); process.exit(maj>22||(maj===22&&min>=19)?0:1)' 2>/dev/null
+          }
+          CANDIDATE=""
+          if command -v node >/dev/null 2>&1 && check_node "$(command -v node)"; then
+            CANDIDATE="$(command -v node)"
+          else
+            for p in /opt/hostedtoolcache/node/24.*/x64/bin/node /opt/hostedtoolcache/node/22.*/x64/bin/node /opt/hostedtoolcache/node/24.*/arm64/bin/node /opt/hostedtoolcache/node/22.*/arm64/bin/node; do
+              if check_node "$p"; then CANDIDATE="$p"; break; fi
+            done
+          fi
+          if [ -n "$CANDIDATE" ]; then
+            echo "node_bin=$CANDIDATE" >> "$GITHUB_OUTPUT"
+            echo "need_setup_node=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "need_setup_node=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Setup Node 24 for Smithers CI
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.smthrs-node.outputs.need_setup_node == 'true'
+        with:
+          node-version: 24
+      - name: Restore published smithers-ci@1.0.0-rc.23
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: smthrs-tool-cache
+        with:
+          path: ${{ runner.temp }}/smthrs-tool
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-cli-1.0.0-rc.23-${{ runner.os }}-${{ runner.arch }}
+      - name: Ensure published smithers-ci@1.0.0-rc.23
+        id: smthrs-cli
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          SMTHRS_NODE="${{ steps.smthrs-node.outputs.node_bin }}"
+          if [ -z "$SMTHRS_NODE" ]; then SMTHRS_NODE="$(command -v node)"; fi
+          TOOL_DIR="${{ runner.temp }}/smthrs-tool"
+          SMTHRS_BIN="$TOOL_DIR/node_modules/@smthrs/cli/bin/smithers.mjs"
+          PKG_JSON="$TOOL_DIR/node_modules/smithers-ci/package.json"
+          INSTALLED_VER=""
+          if [ -f "$PKG_JSON" ]; then
+            INSTALLED_VER="$("$SMTHRS_NODE" -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).version" "$PKG_JSON" 2>/dev/null || true)"
+          fi
+          if [ ! -f "$SMTHRS_BIN" ] || [ "$INSTALLED_VER" != "1.0.0-rc.23" ]; then
+            rm -rf "$TOOL_DIR"
+            mkdir -p "$TOOL_DIR"
+            PATH="$(dirname "$SMTHRS_NODE"):$PATH" npm install --prefix "$TOOL_DIR" --no-audit --no-fund --no-save smithers-ci@1.0.0-rc.23
+          fi
+          VER="$("$SMTHRS_NODE" -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).version" "$PKG_JSON")"
+          test "$VER" = "1.0.0-rc.23"
+          echo "node_bin=$SMTHRS_NODE" >> "$GITHUB_OUTPUT"
+          echo "smthrs_bin=$SMTHRS_BIN" >> "$GITHUB_OUTPUT"
+      - name: Save published smithers-ci@1.0.0-rc.23 tool cache (first run only)
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: steps.smthrs-tool-cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/smthrs-tool
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-cli-1.0.0-rc.23-${{ runner.os }}-${{ runner.arch }}
+      - name: Restore Smithers CI cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: smthrs-cache-restore
+        with:
+          path: ${{ runner.temp }}/smthrs-cache
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-test-${{ matrix.slug }}-${{ inputs.revision }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: smthrs-xhigh-v2-${{ github.ref_name }}-test-${{ matrix.slug }}-
+      - name: Stage verified Smithers driver in $RUNNER_TEMP
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/smthrs-harness" "$RUNNER_TEMP/smthrs-ws" "$RUNNER_TEMP/smthrs-cache/static-tools"
+          ln -sfn "$RUNNER_TEMP/smthrs-tool/node_modules" "$RUNNER_TEMP/smthrs-ws/node_modules"
+          git fetch --no-tags --depth=1 --filter=blob:none origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/smithers-bench/driver.mjs" > "$RUNNER_TEMP/smthrs-harness/driver.mjs"
+          echo "5ec0961ad0d84a0d38323bcddbf59f252575c62425bfbd97c675e515a7d2bfce  $RUNNER_TEMP/smthrs-harness/driver.mjs" | sha256sum -c -
+          git show "$GITHUB_SHA:.github/smithers-bench/madge-preload.cjs" > "$RUNNER_TEMP/smthrs-harness/madge-preload.cjs"
+          echo "629365001c05edac187e9ffad08f1ff50598c0e6f062efb647c09836beb5a29b  $RUNNER_TEMP/smthrs-harness/madge-preload.cjs" | sha256sum -c -
+          git show "$GITHUB_SHA:.github/smithers-bench/oxlint-incremental.mjs" > "$RUNNER_TEMP/smthrs-harness/oxlint-incremental.mjs"
+          echo "17c168b7bd618960096f2dcf1626dd979e4519a858173414272e08bc8884bcdb  $RUNNER_TEMP/smthrs-harness/oxlint-incremental.mjs" | sha256sum -c -
+      - name: Prepare Smithers workspace (Test ${{ matrix.runtime }})
+        id: prepare
+        shell: bash
+        env:
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
+          MATRIX_RUNTIME: ${{ matrix.runtime }}
+          MATRIX_NODE: ${{ matrix.node }}
+          MATRIX_DENO: ${{ matrix.deno }}
+          MATRIX_BUN: ${{ matrix.bun }}
+          MATRIX_FLUSH: ${{ matrix.flush }}
+          MATRIX_PG_LIFECYCLE: ${{ matrix.pg-lifecycle || false }}
+          MATRIX_COMMAND: ${{ matrix.command }}
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" prepare \
+            --job test \
+            --repo "${{ github.workspace }}" \
+            --ws "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --harness-dir "${{ runner.temp }}/smthrs-harness" \
+            --revision "${{ inputs.revision }}" \
+            --engine-mode "rc23" \
+            --matrix-runtime "$MATRIX_RUNTIME" \
+            --matrix-node "$MATRIX_NODE" \
+            --matrix-deno "$MATRIX_DENO" \
+            --matrix-bun "$MATRIX_BUN" \
+            --matrix-flush "$MATRIX_FLUSH" \
+            --matrix-pg-lifecycle "$MATRIX_PG_LIFECYCLE" \
+            --matrix-command "$MATRIX_COMMAND"
+      - name: Probe Smithers CI cache via smthrs explain
+        id: probe
+        shell: bash
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/smthrs-cache/node-compile-cache
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" probe \
+            --ws "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --smthrs-node "${{ steps.smthrs-cli.outputs.node_bin }}" \
+            --smthrs-bin "${{ steps.smthrs-cli.outputs.smthrs_bin }}"
+      - name: Restore Deno cache (on miss)
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: steps.probe.outputs.need_setup == 'true' && matrix.deno != ''
+        with:
+          path: ~/.cache/deno
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-deno-cache-${{ matrix.deno }}-${{ inputs.revision }}
+          restore-keys: smthrs-xhigh-v2-${{ github.ref_name }}-deno-cache-${{ matrix.deno }}-
+      - name: Pull required test images in parallel and verify in the same shell
+        id: docker-bg
+        if: steps.probe.outputs.need_setup == 'true' && steps.probe.outputs.need_docker_pull == 'true'
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          IMAGES="${{ steps.probe.outputs.docker_images }}"
+          PIDS_FILE="${{ runner.temp }}/docker-pull-pids.txt"
+          rm -f "$PIDS_FILE"
+          for img in $IMAGES; do
+            (docker pull "$img" > "${{ runner.temp }}/pull-$(echo "$img" | tr '/:' '__').log" 2>&1) &
+            echo "$! $img" >> "$PIDS_FILE"
+          done
+          echo "started=true" >> "$GITHUB_OUTPUT"
+          if [ -f "$PIDS_FILE" ]; then
+            rc=0
+            while read -r pid img; do
+              if ! wait "$pid"; then
+                echo "::error::docker pull failed for $img"
+                cat "${{ runner.temp }}/pull-$(echo "$img" | tr '/:' '__').log" 2>/dev/null || true
+                rc=1
+              fi
+            done < "$PIDS_FILE"
+            exit "$rc"
+          fi
       - name: Install dependencies
         uses: ./.github/actions/setup
+        if: steps.probe.outputs.need_setup == 'true'
         with:
           node-version: ${{ matrix.node }}
           deno-version: ${{ matrix.deno }}
           bun-version: ${{ matrix.bun }}
-      - name: Test
-        if: ${{ !matrix.pg-lifecycle }}
-        run: ${{ matrix.command }}
-        env:
-          EFFECT_UI_TEST_FLUSH: ${{ matrix.flush }}
-      - name: Test with PostgreSQL lifecycle capture
-        if: matrix.pg-lifecycle
+      - name: Refresh Smithers runtime environment snapshot
+        if: steps.probe.outputs.need_setup == 'true'
         shell: bash
         env:
-          PG_LIFECYCLE_DIAGNOSTICS: "1"
-          PG_LIFECYCLE_LOG: ${{ runner.temp }}/pg-lifecycle/lifecycle.log
+          SMTHRS_STATIC_CACHE_DIR: ${{ runner.temp }}/smthrs-cache/static-tools
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
         run: |
-          capture_dir="${{ runner.temp }}/pg-lifecycle"
-          mkdir -p "$capture_dir"
-          started_at=$(date --iso-8601=seconds)
-          docker events --since "$started_at" --format '{{json .}}' > "$capture_dir/docker-events.jsonl" 2> "$capture_dir/docker-events.stderr" &
-          events_pid=$!
-          cleanup() {
-            # Reap only the capture process started here; preserve the test exit code.
-            kill "$events_pid" 2>/dev/null || true
-            wait "$events_pid" 2>/dev/null || true
-            # The runner owns the output file; only journal access needs sudo.
-            # shellcheck disable=SC2024
-            sudo -n journalctl -u docker.service --since "$started_at" --no-pager -o short-iso-precise > "$capture_dir/docker-journal.log" 2>&1 || true
-          }
-          trap cleanup EXIT
-          trap 'exit 130' INT
-          trap 'exit 143' TERM
-          ${{ matrix.command }} 2>&1 | tee "$capture_dir/tests.log"
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" write-runtime-env \
+            --ws "${{ runner.temp }}/smthrs-ws"
+      - name: Execute Test leg via smthrs ci
+        shell: bash
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/smthrs-cache/node-compile-cache
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
+        run: |
+
+          set -euo pipefail
+          rm -f "${{ runner.temp }}/smthrs-results.json"
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ steps.smthrs-cli.outputs.smthrs_bin }}" ci \
+            //:test_leg \
+            --workspace "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --jobs 1 \
+            --results-file "${{ runner.temp }}/smthrs-results.json"
+      - name: Save Deno cache (on miss)
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: success() && steps.probe.outputs.need_setup == 'true' && matrix.deno != ''
+        with:
+          path: ~/.cache/deno
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-deno-cache-${{ matrix.deno }}-${{ inputs.revision }}-${{ github.run_id }}
       - name: Upload PostgreSQL lifecycle diagnostics
         if: always() && matrix.pg-lifecycle && (failure() || cancelled())
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
@@ -315,34 +340,749 @@ jobs:
           name: ${{ matrix.runtime }}-pg-lifecycle-${{ github.run_attempt }}
           path: ${{ runner.temp }}/pg-lifecycle
           if-no-files-found: warn
+      - name: Record Smithers CI receipts and metrics
+        id: metrics
+        if: always()
+        shell: bash
+        run: |
 
-  test-node-minimum:
-    name: Test (Node 22.19.0 minimum)
-    runs-on: namespace-profile-linux-default
-    permissions:
-      contents: read
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - name: Install dependencies
-        uses: ./.github/actions/setup
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" record-metrics \
+            --results-files "${{ runner.temp }}/smthrs-results.json" \
+            --ws "${{ runner.temp }}/smthrs-ws" \
+            --job "test" \
+            --leg "${{ matrix.runtime }}" \
+            --revision "${{ inputs.revision }}" \
+            --bundle-base-mode "n/a" \
+            --docker-images "${{ steps.probe.outputs.docker_images }}"
+      - name: Save Smithers CI cache (when mutated)
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: success() && steps.metrics.outputs.cache_mutated == 'true'
         with:
-          node-version: 22.19.0
-      - name: Test
-        run: pnpm vitest run --project @effect/platform-node --max-concurrency=10
+          path: ${{ runner.temp }}/smthrs-cache
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-test-${{ matrix.slug }}-${{ inputs.revision }}-${{ github.run_id }}-${{ github.run_attempt }}
 
-  doctest:
-    name: Test (Documentation)
-    runs-on: namespace-profile-linux-small
+  bundle:
+    name: Bundle
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.revision }}
+      - name: Clone base ref
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: base
+          ref: ${{ fromJSON('{"0029d511f3135e7c5f35d574de0b8efd325fcb48":"b40bfaa4819c2122374fa6512882973e306abcc9","72179d2333140db9e6d007089929c2fc51818ab7":"0029d511f3135e7c5f35d574de0b8efd325fcb48","e7406b8757e41e4c08088388e0143a2447b4a29d":"72179d2333140db9e6d007089929c2fc51818ab7","c663c3a8fcb96faf98e40fb19845f7d6c559fdfd":"e7406b8757e41e4c08088388e0143a2447b4a29d","7e44af16a18e3cf107b567ccf0849d54f75493b9":"c663c3a8fcb96faf98e40fb19845f7d6c559fdfd","bbe54717a270391f7a84cb82866cfa1275e11820":"7e44af16a18e3cf107b567ccf0849d54f75493b9","9dac99a69093c60096014bc400316fd6fa023baa":"bbe54717a270391f7a84cb82866cfa1275e11820","4f2ab18876d3dfe9cc2de12bd559b837ba495a37":"9dac99a69093c60096014bc400316fd6fa023baa","0132785f54243a10e8893c9b252c8dafa3d9c95e":"4f2ab18876d3dfe9cc2de12bd559b837ba495a37","2528d27c55f0184a739872c1df7a4bc465bffa88":"0132785f54243a10e8893c9b252c8dafa3d9c95e","1d63cd583bc7b328269d07abee9e9f94465b7068":"2528d27c55f0184a739872c1df7a4bc465bffa88"}')[inputs.revision] }}
+      - name: Resolve Node >= 22.19.0 for Smithers CI
+        id: smthrs-node
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          check_node() {
+            local bin="$1"
+            [ -x "$bin" ] || return 1
+            "$bin" -e 'const [maj,min]=process.versions.node.split(".").map(Number); process.exit(maj>22||(maj===22&&min>=19)?0:1)' 2>/dev/null
+          }
+          CANDIDATE=""
+          if command -v node >/dev/null 2>&1 && check_node "$(command -v node)"; then
+            CANDIDATE="$(command -v node)"
+          else
+            for p in /opt/hostedtoolcache/node/24.*/x64/bin/node /opt/hostedtoolcache/node/22.*/x64/bin/node /opt/hostedtoolcache/node/24.*/arm64/bin/node /opt/hostedtoolcache/node/22.*/arm64/bin/node; do
+              if check_node "$p"; then CANDIDATE="$p"; break; fi
+            done
+          fi
+          if [ -n "$CANDIDATE" ]; then
+            echo "node_bin=$CANDIDATE" >> "$GITHUB_OUTPUT"
+            echo "need_setup_node=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "need_setup_node=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Setup Node 24 for Smithers CI
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.smthrs-node.outputs.need_setup_node == 'true'
+        with:
+          node-version: 24
+      - name: Restore published smithers-ci@1.0.0-rc.23
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: smthrs-tool-cache
+        with:
+          path: ${{ runner.temp }}/smthrs-tool
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-cli-1.0.0-rc.23-${{ runner.os }}-${{ runner.arch }}
+      - name: Ensure published smithers-ci@1.0.0-rc.23
+        id: smthrs-cli
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          SMTHRS_NODE="${{ steps.smthrs-node.outputs.node_bin }}"
+          if [ -z "$SMTHRS_NODE" ]; then SMTHRS_NODE="$(command -v node)"; fi
+          TOOL_DIR="${{ runner.temp }}/smthrs-tool"
+          SMTHRS_BIN="$TOOL_DIR/node_modules/@smthrs/cli/bin/smithers.mjs"
+          PKG_JSON="$TOOL_DIR/node_modules/smithers-ci/package.json"
+          INSTALLED_VER=""
+          if [ -f "$PKG_JSON" ]; then
+            INSTALLED_VER="$("$SMTHRS_NODE" -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).version" "$PKG_JSON" 2>/dev/null || true)"
+          fi
+          if [ ! -f "$SMTHRS_BIN" ] || [ "$INSTALLED_VER" != "1.0.0-rc.23" ]; then
+            rm -rf "$TOOL_DIR"
+            mkdir -p "$TOOL_DIR"
+            PATH="$(dirname "$SMTHRS_NODE"):$PATH" npm install --prefix "$TOOL_DIR" --no-audit --no-fund --no-save smithers-ci@1.0.0-rc.23
+          fi
+          VER="$("$SMTHRS_NODE" -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).version" "$PKG_JSON")"
+          test "$VER" = "1.0.0-rc.23"
+          echo "node_bin=$SMTHRS_NODE" >> "$GITHUB_OUTPUT"
+          echo "smthrs_bin=$SMTHRS_BIN" >> "$GITHUB_OUTPUT"
+      - name: Save published smithers-ci@1.0.0-rc.23 tool cache (first run only)
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: steps.smthrs-tool-cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/smthrs-tool
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-cli-1.0.0-rc.23-${{ runner.os }}-${{ runner.arch }}
+      - name: Restore Smithers CI cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: smthrs-cache-restore
+        with:
+          path: ${{ runner.temp }}/smthrs-cache
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-bundle-${{ inputs.revision }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: smthrs-xhigh-v2-${{ github.ref_name }}-bundle-
+      - name: Stage verified Smithers driver in $RUNNER_TEMP
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/smthrs-harness" "$RUNNER_TEMP/smthrs-ws" "$RUNNER_TEMP/smthrs-cache/static-tools"
+          ln -sfn "$RUNNER_TEMP/smthrs-tool/node_modules" "$RUNNER_TEMP/smthrs-ws/node_modules"
+          git fetch --no-tags --depth=1 --filter=blob:none origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/smithers-bench/driver.mjs" > "$RUNNER_TEMP/smthrs-harness/driver.mjs"
+          echo "5ec0961ad0d84a0d38323bcddbf59f252575c62425bfbd97c675e515a7d2bfce  $RUNNER_TEMP/smthrs-harness/driver.mjs" | sha256sum -c -
+          git show "$GITHUB_SHA:.github/smithers-bench/madge-preload.cjs" > "$RUNNER_TEMP/smthrs-harness/madge-preload.cjs"
+          echo "629365001c05edac187e9ffad08f1ff50598c0e6f062efb647c09836beb5a29b  $RUNNER_TEMP/smthrs-harness/madge-preload.cjs" | sha256sum -c -
+          git show "$GITHUB_SHA:.github/smithers-bench/oxlint-incremental.mjs" > "$RUNNER_TEMP/smthrs-harness/oxlint-incremental.mjs"
+          echo "17c168b7bd618960096f2dcf1626dd979e4519a858173414272e08bc8884bcdb  $RUNNER_TEMP/smthrs-harness/oxlint-incremental.mjs" | sha256sum -c -
+      - name: Restore exact prior HEAD verified built workspace for base hydration
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: bundle-base-restore
+        with:
+          path: ${{ runner.temp }}/bundle-base
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-bundle-built-v2-${{ fromJSON('{"0029d511f3135e7c5f35d574de0b8efd325fcb48":"b40bfaa4819c2122374fa6512882973e306abcc9","72179d2333140db9e6d007089929c2fc51818ab7":"0029d511f3135e7c5f35d574de0b8efd325fcb48","e7406b8757e41e4c08088388e0143a2447b4a29d":"72179d2333140db9e6d007089929c2fc51818ab7","c663c3a8fcb96faf98e40fb19845f7d6c559fdfd":"e7406b8757e41e4c08088388e0143a2447b4a29d","7e44af16a18e3cf107b567ccf0849d54f75493b9":"c663c3a8fcb96faf98e40fb19845f7d6c559fdfd","bbe54717a270391f7a84cb82866cfa1275e11820":"7e44af16a18e3cf107b567ccf0849d54f75493b9","9dac99a69093c60096014bc400316fd6fa023baa":"bbe54717a270391f7a84cb82866cfa1275e11820","4f2ab18876d3dfe9cc2de12bd559b837ba495a37":"9dac99a69093c60096014bc400316fd6fa023baa","0132785f54243a10e8893c9b252c8dafa3d9c95e":"4f2ab18876d3dfe9cc2de12bd559b837ba495a37","2528d27c55f0184a739872c1df7a4bc465bffa88":"0132785f54243a10e8893c9b252c8dafa3d9c95e","1d63cd583bc7b328269d07abee9e9f94465b7068":"2528d27c55f0184a739872c1df7a4bc465bffa88"}')[inputs.revision] }}-${{ runner.os }}-${{ runner.arch }}
+      - name: Prepare Smithers workspace (Bundle)
+        id: prepare
+        shell: bash
+        env:
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
+          BASE_SHA: ${{ fromJSON('{"0029d511f3135e7c5f35d574de0b8efd325fcb48":"b40bfaa4819c2122374fa6512882973e306abcc9","72179d2333140db9e6d007089929c2fc51818ab7":"0029d511f3135e7c5f35d574de0b8efd325fcb48","e7406b8757e41e4c08088388e0143a2447b4a29d":"72179d2333140db9e6d007089929c2fc51818ab7","c663c3a8fcb96faf98e40fb19845f7d6c559fdfd":"e7406b8757e41e4c08088388e0143a2447b4a29d","7e44af16a18e3cf107b567ccf0849d54f75493b9":"c663c3a8fcb96faf98e40fb19845f7d6c559fdfd","bbe54717a270391f7a84cb82866cfa1275e11820":"7e44af16a18e3cf107b567ccf0849d54f75493b9","9dac99a69093c60096014bc400316fd6fa023baa":"bbe54717a270391f7a84cb82866cfa1275e11820","4f2ab18876d3dfe9cc2de12bd559b837ba495a37":"9dac99a69093c60096014bc400316fd6fa023baa","0132785f54243a10e8893c9b252c8dafa3d9c95e":"4f2ab18876d3dfe9cc2de12bd559b837ba495a37","2528d27c55f0184a739872c1df7a4bc465bffa88":"0132785f54243a10e8893c9b252c8dafa3d9c95e","1d63cd583bc7b328269d07abee9e9f94465b7068":"2528d27c55f0184a739872c1df7a4bc465bffa88"}')[inputs.revision] }}
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" prepare \
+            --job bundle \
+            --repo "${{ github.workspace }}" \
+            --base-checkout-dir "${{ github.workspace }}/base" \
+            --ws "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --harness-dir "${{ runner.temp }}/smthrs-harness" \
+            --revision "${{ inputs.revision }}" \
+            --base-sha "$BASE_SHA" \
+            --bundle-base-dir "${{ runner.temp }}/bundle-base" \
+            --engine-mode "rc23"
+      - name: Probe Smithers CI cache via smthrs explain
+        id: probe
+        shell: bash
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/smthrs-cache/node-compile-cache
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" probe \
+            --ws "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --smthrs-node "${{ steps.smthrs-cli.outputs.node_bin }}" \
+            --smthrs-bin "${{ steps.smthrs-cli.outputs.smthrs_bin }}"
+      - name: Pre-materialize and verify cached HEAD built workspace (on CAS hit)
+        id: head-precheck
+        shell: bash
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/smthrs-cache/node-compile-cache
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
+        run: |
+
+          set -euo pipefail
+          HEAD_MAT=false
+          FINAL_RUST=true
+          if [ "${{ steps.probe.outputs.head_build_hit }}" = "true" ]; then
+            rm -f "${{ runner.temp }}/smthrs-results-bundle-1.json"
+            if "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ steps.smthrs-cli.outputs.smthrs_bin }}" ci \
+              //:bundle_head_build \
+              --workspace "${{ runner.temp }}/smthrs-ws" \
+              --cache-dir "${{ runner.temp }}/smthrs-cache" \
+              --jobs 1 \
+              --results-file "${{ runner.temp }}/smthrs-results-bundle-1.json"; then
+              if "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" verify-built-workspace-archive \
+                --bundle-dir "${{ runner.temp }}/smthrs-ws/out/head-built" \
+                --expected-inputs-digest "${{ steps.prepare.outputs.bundle_head_digest }}" \
+                --target-root "${{ github.workspace }}"; then
+                HEAD_MAT=true
+                if [ "${{ steps.prepare.outputs.bundle_base_valid }}" = "true" ]; then
+                  FINAL_RUST=false
+                fi
+              fi
+            fi
+          fi
+          echo "head_materialized=$HEAD_MAT" >> "$GITHUB_OUTPUT"
+          echo "final_need_rust=$FINAL_RUST" >> "$GITHUB_OUTPUT"
       - name: Install dependencies
         uses: ./.github/actions/setup
-      - name: Test Documentation
-        run: pnpm doctest
+        with:
+          rust: ${{ steps.head-precheck.outputs.final_need_rust == 'true' }}
+      - name: Refresh Smithers runtime environment snapshot
+        shell: bash
+        env:
+          SMTHRS_STATIC_CACHE_DIR: ${{ runner.temp }}/smthrs-cache/static-tools
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" write-runtime-env \
+            --ws "${{ runner.temp }}/smthrs-ws"
+      - name: Execute Bundle HEAD build (on miss) and live comparison against real base via smthrs ci
+        shell: bash
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/smthrs-cache/node-compile-cache
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
+        run: |
+
+          set -euo pipefail
+          if [ "${{ steps.head-precheck.outputs.head_materialized }}" != "true" ]; then
+            rm -f "${{ runner.temp }}/smthrs-results-bundle-1.json"
+            "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ steps.smthrs-cli.outputs.smthrs_bin }}" ci \
+              //:bundle_head_build \
+              --workspace "${{ runner.temp }}/smthrs-ws" \
+              --cache-dir "${{ runner.temp }}/smthrs-cache" \
+              --jobs 1 \
+              --results-file "${{ runner.temp }}/smthrs-results-bundle-1.json"
+          fi
+          rm -f "${{ runner.temp }}/smthrs-results-bundle-2.json"
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ steps.smthrs-cli.outputs.smthrs_bin }}" ci \
+            //:bundle_compare \
+            --workspace "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --jobs 1 \
+            --results-file "${{ runner.temp }}/smthrs-results-bundle-2.json"
+          cp "${{ runner.temp }}/smthrs-ws/out/stats.txt" "${{ github.workspace }}/stats.txt"
+          cp "${{ runner.temp }}/smthrs-ws/out/ui-stats.txt" "${{ github.workspace }}/ui-stats.txt"
+      - name: Stage verified HEAD built workspace for next PR base reuse
+        id: bundle-publish-stage
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" stage-bundle-publish \
+            --snap-dir "${{ runner.temp }}/smthrs-ws/out/head-built" \
+            --pub-dir "${{ runner.temp }}/bundle-base" \
+            --revision "${{ inputs.revision }}" \
+            --inputs-digest "${{ steps.prepare.outputs.bundle_head_digest }}"
+      - name: Check whether verified HEAD built workspace is already cached
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: bundle-head-exists
+        with:
+          path: ${{ runner.temp }}/bundle-base
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-bundle-built-v2-${{ inputs.revision }}-${{ runner.os }}-${{ runner.arch }}
+          lookup-only: true
+      - name: Publish verified HEAD built workspace for next PR base reuse
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: success() && steps.bundle-publish-stage.outputs.publish_ready == 'true' && steps.bundle-head-exists.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/bundle-base
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-bundle-built-v2-${{ inputs.revision }}-${{ runner.os }}-${{ runner.arch }}
+      - name: Upload stats artifact
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: bundle-stats
+          path: |
+            stats.txt
+            ui-stats.txt
+          if-no-files-found: error
+      - name: Record Smithers CI receipts and metrics
+        id: metrics
+        if: always()
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" record-metrics \
+            --results-files "${{ runner.temp }}/smthrs-results-bundle-1.json,${{ runner.temp }}/smthrs-results-bundle-2.json" \
+            --ws "${{ runner.temp }}/smthrs-ws" \
+            --job "bundle" \
+            --leg "" \
+            --revision "${{ inputs.revision }}" \
+            --bundle-base-mode "${{ steps.prepare.outputs.bundle_base_mode }}" \
+            --docker-images ""
+      - name: Save Smithers CI cache (when mutated)
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: success() && steps.metrics.outputs.cache_mutated == 'true'
+        with:
+          path: ${{ runner.temp }}/smthrs-cache
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-bundle-${{ inputs.revision }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+  types-matrix:
+    name: Types (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Check
+            slug: check
+            deno: ""
+            command: pnpm check-tsc --builders 1 --checkers 2
+          - name: Deno
+            slug: deno
+            deno: v2.9.6
+            command: deno check .
+          - name: Tests TS 5.9
+            slug: ts59
+            deno: ""
+            command: pnpm test-types --target 5.9
+          - name: Tests TS 6.0
+            slug: ts60
+            deno: ""
+            command: pnpm test-types --target 6.0
+          - name: Alchemy
+            slug: alchemy
+            deno: ""
+            command: pnpm exec tsc -b packages/platform/cloudflare/tsconfig.alchemy.json --builders 1 --checkers 2
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.revision }}
+      - name: Resolve Node >= 22.19.0 for Smithers CI
+        id: smthrs-node
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          check_node() {
+            local bin="$1"
+            [ -x "$bin" ] || return 1
+            "$bin" -e 'const [maj,min]=process.versions.node.split(".").map(Number); process.exit(maj>22||(maj===22&&min>=19)?0:1)' 2>/dev/null
+          }
+          CANDIDATE=""
+          if command -v node >/dev/null 2>&1 && check_node "$(command -v node)"; then
+            CANDIDATE="$(command -v node)"
+          else
+            for p in /opt/hostedtoolcache/node/24.*/x64/bin/node /opt/hostedtoolcache/node/22.*/x64/bin/node /opt/hostedtoolcache/node/24.*/arm64/bin/node /opt/hostedtoolcache/node/22.*/arm64/bin/node; do
+              if check_node "$p"; then CANDIDATE="$p"; break; fi
+            done
+          fi
+          if [ -n "$CANDIDATE" ]; then
+            echo "node_bin=$CANDIDATE" >> "$GITHUB_OUTPUT"
+            echo "need_setup_node=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "need_setup_node=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Setup Node 24 for Smithers CI
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.smthrs-node.outputs.need_setup_node == 'true'
+        with:
+          node-version: 24
+      - name: Restore published smithers-ci@1.0.0-rc.23
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: smthrs-tool-cache
+        with:
+          path: ${{ runner.temp }}/smthrs-tool
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-cli-1.0.0-rc.23-${{ runner.os }}-${{ runner.arch }}
+      - name: Ensure published smithers-ci@1.0.0-rc.23
+        id: smthrs-cli
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          SMTHRS_NODE="${{ steps.smthrs-node.outputs.node_bin }}"
+          if [ -z "$SMTHRS_NODE" ]; then SMTHRS_NODE="$(command -v node)"; fi
+          TOOL_DIR="${{ runner.temp }}/smthrs-tool"
+          SMTHRS_BIN="$TOOL_DIR/node_modules/@smthrs/cli/bin/smithers.mjs"
+          PKG_JSON="$TOOL_DIR/node_modules/smithers-ci/package.json"
+          INSTALLED_VER=""
+          if [ -f "$PKG_JSON" ]; then
+            INSTALLED_VER="$("$SMTHRS_NODE" -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).version" "$PKG_JSON" 2>/dev/null || true)"
+          fi
+          if [ ! -f "$SMTHRS_BIN" ] || [ "$INSTALLED_VER" != "1.0.0-rc.23" ]; then
+            rm -rf "$TOOL_DIR"
+            mkdir -p "$TOOL_DIR"
+            PATH="$(dirname "$SMTHRS_NODE"):$PATH" npm install --prefix "$TOOL_DIR" --no-audit --no-fund --no-save smithers-ci@1.0.0-rc.23
+          fi
+          VER="$("$SMTHRS_NODE" -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).version" "$PKG_JSON")"
+          test "$VER" = "1.0.0-rc.23"
+          echo "node_bin=$SMTHRS_NODE" >> "$GITHUB_OUTPUT"
+          echo "smthrs_bin=$SMTHRS_BIN" >> "$GITHUB_OUTPUT"
+      - name: Save published smithers-ci@1.0.0-rc.23 tool cache (first run only)
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: steps.smthrs-tool-cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/smthrs-tool
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-cli-1.0.0-rc.23-${{ runner.os }}-${{ runner.arch }}
+      - name: Restore Smithers CI cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: smthrs-cache-restore
+        with:
+          path: ${{ runner.temp }}/smthrs-cache
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-types-${{ matrix.slug }}-${{ inputs.revision }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: smthrs-xhigh-v2-${{ github.ref_name }}-types-${{ matrix.slug }}-
+      - name: Stage verified Smithers driver in $RUNNER_TEMP
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/smthrs-harness" "$RUNNER_TEMP/smthrs-ws" "$RUNNER_TEMP/smthrs-cache/static-tools"
+          ln -sfn "$RUNNER_TEMP/smthrs-tool/node_modules" "$RUNNER_TEMP/smthrs-ws/node_modules"
+          git fetch --no-tags --depth=1 --filter=blob:none origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/smithers-bench/driver.mjs" > "$RUNNER_TEMP/smthrs-harness/driver.mjs"
+          echo "5ec0961ad0d84a0d38323bcddbf59f252575c62425bfbd97c675e515a7d2bfce  $RUNNER_TEMP/smthrs-harness/driver.mjs" | sha256sum -c -
+          git show "$GITHUB_SHA:.github/smithers-bench/madge-preload.cjs" > "$RUNNER_TEMP/smthrs-harness/madge-preload.cjs"
+          echo "629365001c05edac187e9ffad08f1ff50598c0e6f062efb647c09836beb5a29b  $RUNNER_TEMP/smthrs-harness/madge-preload.cjs" | sha256sum -c -
+          git show "$GITHUB_SHA:.github/smithers-bench/oxlint-incremental.mjs" > "$RUNNER_TEMP/smthrs-harness/oxlint-incremental.mjs"
+          echo "17c168b7bd618960096f2dcf1626dd979e4519a858173414272e08bc8884bcdb  $RUNNER_TEMP/smthrs-harness/oxlint-incremental.mjs" | sha256sum -c -
+      - name: Prepare Smithers workspace (Types)
+        id: prepare
+        shell: bash
+        env:
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
+          MATRIX_NAME: ${{ matrix.name }}
+          MATRIX_DENO: ${{ matrix.deno }}
+          MATRIX_COMMAND: ${{ matrix.command }}
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" prepare \
+            --job types-matrix \
+            --repo "${{ github.workspace }}" \
+            --ws "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --harness-dir "${{ runner.temp }}/smthrs-harness" \
+            --revision "${{ inputs.revision }}" \
+            --engine-mode "rc23" \
+            --matrix-name "$MATRIX_NAME" \
+            --matrix-deno "$MATRIX_DENO" \
+            --matrix-command "$MATRIX_COMMAND"
+      - name: Probe Smithers CI cache via smthrs explain
+        id: probe
+        shell: bash
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/smthrs-cache/node-compile-cache
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" probe \
+            --ws "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --smthrs-node "${{ steps.smthrs-cli.outputs.node_bin }}" \
+            --smthrs-bin "${{ steps.smthrs-cli.outputs.smthrs_bin }}"
+      - name: Restore Deno cache (on miss)
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: steps.probe.outputs.need_setup == 'true' && matrix.deno != ''
+        with:
+          path: ~/.cache/deno
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-deno-cache-${{ matrix.deno }}-${{ inputs.revision }}
+          restore-keys: smthrs-xhigh-v2-${{ github.ref_name }}-deno-cache-${{ matrix.deno }}-
+      - name: Restore Tstyche compiler cache (on miss)
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: steps.probe.outputs.need_setup == 'true' && startsWith(matrix.name, 'Tests TS')
+        with:
+          path: ${{ runner.temp }}/tstyche-store
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-tstyche-${{ matrix.slug }}
+          restore-keys: smthrs-xhigh-v2-${{ github.ref_name }}-tstyche-
+      - name: Install dependencies
+        uses: ./.github/actions/setup
+        if: steps.probe.outputs.need_setup == 'true'
+        with:
+          deno-version: ${{ matrix.deno }}
+      - name: Refresh Smithers runtime environment snapshot
+        if: steps.probe.outputs.need_setup == 'true'
+        shell: bash
+        env:
+          SMTHRS_STATIC_CACHE_DIR: ${{ runner.temp }}/smthrs-cache/static-tools
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" write-runtime-env \
+            --ws "${{ runner.temp }}/smthrs-ws"
+      - name: Execute Types leg via smthrs ci
+        shell: bash
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/smthrs-cache/node-compile-cache
+          TSTYCHE_STORE_PATH: ${{ runner.temp }}/tstyche-store
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
+        run: |
+
+          set -euo pipefail
+          rm -f "${{ runner.temp }}/smthrs-results.json"
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ steps.smthrs-cli.outputs.smthrs_bin }}" ci \
+            //:types_leg \
+            --workspace "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --jobs 1 \
+            --results-file "${{ runner.temp }}/smthrs-results.json"
+      - name: Save Deno cache (on miss)
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: success() && steps.probe.outputs.need_setup == 'true' && matrix.deno != ''
+        with:
+          path: ~/.cache/deno
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-deno-cache-${{ matrix.deno }}-${{ inputs.revision }}-${{ github.run_id }}
+      - name: Save Tstyche compiler cache (first miss)
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: success() && steps.probe.outputs.need_setup == 'true' && startsWith(matrix.name, 'Tests TS')
+        with:
+          path: ${{ runner.temp }}/tstyche-store
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-tstyche-${{ matrix.slug }}-${{ github.run_id }}
+      - name: Record Smithers CI receipts and metrics
+        id: metrics
+        if: always()
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" record-metrics \
+            --results-files "${{ runner.temp }}/smthrs-results.json" \
+            --ws "${{ runner.temp }}/smthrs-ws" \
+            --job "types-matrix" \
+            --leg "${{ matrix.name }}" \
+            --revision "${{ inputs.revision }}" \
+            --bundle-base-mode "n/a" \
+            --docker-images ""
+      - name: Save Smithers CI cache (when mutated)
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: success() && steps.metrics.outputs.cache_mutated == 'true'
+        with:
+          path: ${{ runner.temp }}/smthrs-cache
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-types-${{ matrix.slug }}-${{ inputs.revision }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+  types:
+    name: Types
+    needs: types-matrix
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 5
+    steps:
+      - name: Check type jobs
+        shell: bash
+        run: |
+          RESULT="${{ needs.types-matrix.result }}"
+          OK=false
+          if [ "$RESULT" = "success" ]; then OK=true; fi
+          printf 'SMTHRS_RECEIPT_JSON={"schema":"smthrs-xhigh-v2","smithersCi":"1.0.0-rc.23","job":"types","leg":"","revision":"%s","ok":%s,"cacheMutated":false,"needsResult":"%s","targets":[{"label":"//:types_aggregator","status":"%s","cacheHit":false}]}\n' "${{ inputs.revision }}" "$OK" "$RESULT" "$RESULT"
+          if [ "$RESULT" != "success" ]; then
+            echo "Type checks finished with result: $RESULT"
+            exit 1
+          fi
+
+  build:
+    name: Build
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.revision }}
+      - name: Resolve Node >= 22.19.0 for Smithers CI
+        id: smthrs-node
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          check_node() {
+            local bin="$1"
+            [ -x "$bin" ] || return 1
+            "$bin" -e 'const [maj,min]=process.versions.node.split(".").map(Number); process.exit(maj>22||(maj===22&&min>=19)?0:1)' 2>/dev/null
+          }
+          CANDIDATE=""
+          if command -v node >/dev/null 2>&1 && check_node "$(command -v node)"; then
+            CANDIDATE="$(command -v node)"
+          else
+            for p in /opt/hostedtoolcache/node/24.*/x64/bin/node /opt/hostedtoolcache/node/22.*/x64/bin/node /opt/hostedtoolcache/node/24.*/arm64/bin/node /opt/hostedtoolcache/node/22.*/arm64/bin/node; do
+              if check_node "$p"; then CANDIDATE="$p"; break; fi
+            done
+          fi
+          if [ -n "$CANDIDATE" ]; then
+            echo "node_bin=$CANDIDATE" >> "$GITHUB_OUTPUT"
+            echo "need_setup_node=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "need_setup_node=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Setup Node 24 for Smithers CI
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.smthrs-node.outputs.need_setup_node == 'true'
+        with:
+          node-version: 24
+      - name: Restore published smithers-ci@1.0.0-rc.23
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: smthrs-tool-cache
+        with:
+          path: ${{ runner.temp }}/smthrs-tool
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-cli-1.0.0-rc.23-${{ runner.os }}-${{ runner.arch }}
+      - name: Ensure published smithers-ci@1.0.0-rc.23
+        id: smthrs-cli
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          SMTHRS_NODE="${{ steps.smthrs-node.outputs.node_bin }}"
+          if [ -z "$SMTHRS_NODE" ]; then SMTHRS_NODE="$(command -v node)"; fi
+          TOOL_DIR="${{ runner.temp }}/smthrs-tool"
+          SMTHRS_BIN="$TOOL_DIR/node_modules/@smthrs/cli/bin/smithers.mjs"
+          PKG_JSON="$TOOL_DIR/node_modules/smithers-ci/package.json"
+          INSTALLED_VER=""
+          if [ -f "$PKG_JSON" ]; then
+            INSTALLED_VER="$("$SMTHRS_NODE" -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).version" "$PKG_JSON" 2>/dev/null || true)"
+          fi
+          if [ ! -f "$SMTHRS_BIN" ] || [ "$INSTALLED_VER" != "1.0.0-rc.23" ]; then
+            rm -rf "$TOOL_DIR"
+            mkdir -p "$TOOL_DIR"
+            PATH="$(dirname "$SMTHRS_NODE"):$PATH" npm install --prefix "$TOOL_DIR" --no-audit --no-fund --no-save smithers-ci@1.0.0-rc.23
+          fi
+          VER="$("$SMTHRS_NODE" -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).version" "$PKG_JSON")"
+          test "$VER" = "1.0.0-rc.23"
+          echo "node_bin=$SMTHRS_NODE" >> "$GITHUB_OUTPUT"
+          echo "smthrs_bin=$SMTHRS_BIN" >> "$GITHUB_OUTPUT"
+      - name: Save published smithers-ci@1.0.0-rc.23 tool cache (first run only)
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: steps.smthrs-tool-cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/smthrs-tool
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-cli-1.0.0-rc.23-${{ runner.os }}-${{ runner.arch }}
+      - name: Restore Smithers CI cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: smthrs-cache-restore
+        with:
+          path: ${{ runner.temp }}/smthrs-cache
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-build-${{ inputs.revision }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: smthrs-xhigh-v2-${{ github.ref_name }}-build-
+      - name: Stage verified Smithers driver in $RUNNER_TEMP
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/smthrs-harness" "$RUNNER_TEMP/smthrs-ws" "$RUNNER_TEMP/smthrs-cache/static-tools"
+          ln -sfn "$RUNNER_TEMP/smthrs-tool/node_modules" "$RUNNER_TEMP/smthrs-ws/node_modules"
+          git fetch --no-tags --depth=1 --filter=blob:none origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/smithers-bench/driver.mjs" > "$RUNNER_TEMP/smthrs-harness/driver.mjs"
+          echo "5ec0961ad0d84a0d38323bcddbf59f252575c62425bfbd97c675e515a7d2bfce  $RUNNER_TEMP/smthrs-harness/driver.mjs" | sha256sum -c -
+          git show "$GITHUB_SHA:.github/smithers-bench/madge-preload.cjs" > "$RUNNER_TEMP/smthrs-harness/madge-preload.cjs"
+          echo "629365001c05edac187e9ffad08f1ff50598c0e6f062efb647c09836beb5a29b  $RUNNER_TEMP/smthrs-harness/madge-preload.cjs" | sha256sum -c -
+          git show "$GITHUB_SHA:.github/smithers-bench/oxlint-incremental.mjs" > "$RUNNER_TEMP/smthrs-harness/oxlint-incremental.mjs"
+          echo "17c168b7bd618960096f2dcf1626dd979e4519a858173414272e08bc8884bcdb  $RUNNER_TEMP/smthrs-harness/oxlint-incremental.mjs" | sha256sum -c -
+      - name: Prepare Smithers workspace (Build)
+        id: prepare
+        shell: bash
+        env:
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" prepare \
+            --job build \
+            --repo "${{ github.workspace }}" \
+            --ws "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --harness-dir "${{ runner.temp }}/smthrs-harness" \
+            --revision "${{ inputs.revision }}" \
+            --engine-mode "rc23"
+      - name: Probe Smithers CI cache via smthrs explain
+        id: probe
+        shell: bash
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/smthrs-cache/node-compile-cache
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" probe \
+            --ws "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --smthrs-node "${{ steps.smthrs-cli.outputs.node_bin }}" \
+            --smthrs-bin "${{ steps.smthrs-cli.outputs.smthrs_bin }}"
+      - name: Install dependencies
+        uses: ./.github/actions/setup
+        if: steps.probe.outputs.need_setup == 'true'
+        with:
+          rust: true
+      - name: Refresh Smithers runtime environment snapshot
+        if: steps.probe.outputs.need_setup == 'true'
+        shell: bash
+        env:
+          SMTHRS_STATIC_CACHE_DIR: ${{ runner.temp }}/smthrs-cache/static-tools
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" write-runtime-env \
+            --ws "${{ runner.temp }}/smthrs-ws"
+      - name: Execute Build via smthrs ci
+        shell: bash
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/smthrs-cache/node-compile-cache
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
+        run: |
+
+          set -euo pipefail
+          rm -f "${{ runner.temp }}/smthrs-results.json"
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ steps.smthrs-cli.outputs.smthrs_bin }}" ci \
+            //:build_dist \
+            --workspace "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --jobs 1 \
+            --results-file "${{ runner.temp }}/smthrs-results.json"
+      - name: Record Smithers CI receipts and metrics
+        id: metrics
+        if: always()
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" record-metrics \
+            --results-files "${{ runner.temp }}/smthrs-results.json" \
+            --ws "${{ runner.temp }}/smthrs-ws" \
+            --job "build" \
+            --leg "" \
+            --revision "${{ inputs.revision }}" \
+            --bundle-base-mode "n/a" \
+            --docker-images ""
+      - name: Save Smithers CI cache (when mutated)
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: success() && steps.metrics.outputs.cache_mutated == 'true'
+        with:
+          path: ${{ runner.temp }}/smthrs-cache
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-build-${{ inputs.revision }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   browser:
     name: Test (Browser)
@@ -352,9 +1092,981 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.revision }}
+      - name: Resolve Node >= 22.19.0 for Smithers CI
+        id: smthrs-node
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          check_node() {
+            local bin="$1"
+            [ -x "$bin" ] || return 1
+            "$bin" -e 'const [maj,min]=process.versions.node.split(".").map(Number); process.exit(maj>22||(maj===22&&min>=19)?0:1)' 2>/dev/null
+          }
+          CANDIDATE=""
+          if command -v node >/dev/null 2>&1 && check_node "$(command -v node)"; then
+            CANDIDATE="$(command -v node)"
+          else
+            for p in /opt/hostedtoolcache/node/24.*/x64/bin/node /opt/hostedtoolcache/node/22.*/x64/bin/node /opt/hostedtoolcache/node/24.*/arm64/bin/node /opt/hostedtoolcache/node/22.*/arm64/bin/node; do
+              if check_node "$p"; then CANDIDATE="$p"; break; fi
+            done
+          fi
+          if [ -n "$CANDIDATE" ]; then
+            echo "node_bin=$CANDIDATE" >> "$GITHUB_OUTPUT"
+            echo "need_setup_node=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "need_setup_node=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Setup Node 24 for Smithers CI
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.smthrs-node.outputs.need_setup_node == 'true'
+        with:
+          node-version: 24
+      - name: Restore published smithers-ci@1.0.0-rc.23
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: smthrs-tool-cache
+        with:
+          path: ${{ runner.temp }}/smthrs-tool
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-cli-1.0.0-rc.23-${{ runner.os }}-${{ runner.arch }}
+      - name: Ensure published smithers-ci@1.0.0-rc.23
+        id: smthrs-cli
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          SMTHRS_NODE="${{ steps.smthrs-node.outputs.node_bin }}"
+          if [ -z "$SMTHRS_NODE" ]; then SMTHRS_NODE="$(command -v node)"; fi
+          TOOL_DIR="${{ runner.temp }}/smthrs-tool"
+          SMTHRS_BIN="$TOOL_DIR/node_modules/@smthrs/cli/bin/smithers.mjs"
+          PKG_JSON="$TOOL_DIR/node_modules/smithers-ci/package.json"
+          INSTALLED_VER=""
+          if [ -f "$PKG_JSON" ]; then
+            INSTALLED_VER="$("$SMTHRS_NODE" -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).version" "$PKG_JSON" 2>/dev/null || true)"
+          fi
+          if [ ! -f "$SMTHRS_BIN" ] || [ "$INSTALLED_VER" != "1.0.0-rc.23" ]; then
+            rm -rf "$TOOL_DIR"
+            mkdir -p "$TOOL_DIR"
+            PATH="$(dirname "$SMTHRS_NODE"):$PATH" npm install --prefix "$TOOL_DIR" --no-audit --no-fund --no-save smithers-ci@1.0.0-rc.23
+          fi
+          VER="$("$SMTHRS_NODE" -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).version" "$PKG_JSON")"
+          test "$VER" = "1.0.0-rc.23"
+          echo "node_bin=$SMTHRS_NODE" >> "$GITHUB_OUTPUT"
+          echo "smthrs_bin=$SMTHRS_BIN" >> "$GITHUB_OUTPUT"
+      - name: Save published smithers-ci@1.0.0-rc.23 tool cache (first run only)
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: steps.smthrs-tool-cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/smthrs-tool
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-cli-1.0.0-rc.23-${{ runner.os }}-${{ runner.arch }}
+      - name: Restore Smithers CI cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: smthrs-cache-restore
+        with:
+          path: ${{ runner.temp }}/smthrs-cache
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-browser-${{ inputs.revision }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: smthrs-xhigh-v2-${{ github.ref_name }}-browser-
+      - name: Stage verified Smithers driver in $RUNNER_TEMP
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/smthrs-harness" "$RUNNER_TEMP/smthrs-ws" "$RUNNER_TEMP/smthrs-cache/static-tools"
+          ln -sfn "$RUNNER_TEMP/smthrs-tool/node_modules" "$RUNNER_TEMP/smthrs-ws/node_modules"
+          git fetch --no-tags --depth=1 --filter=blob:none origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/smithers-bench/driver.mjs" > "$RUNNER_TEMP/smthrs-harness/driver.mjs"
+          echo "5ec0961ad0d84a0d38323bcddbf59f252575c62425bfbd97c675e515a7d2bfce  $RUNNER_TEMP/smthrs-harness/driver.mjs" | sha256sum -c -
+          git show "$GITHUB_SHA:.github/smithers-bench/madge-preload.cjs" > "$RUNNER_TEMP/smthrs-harness/madge-preload.cjs"
+          echo "629365001c05edac187e9ffad08f1ff50598c0e6f062efb647c09836beb5a29b  $RUNNER_TEMP/smthrs-harness/madge-preload.cjs" | sha256sum -c -
+          git show "$GITHUB_SHA:.github/smithers-bench/oxlint-incremental.mjs" > "$RUNNER_TEMP/smthrs-harness/oxlint-incremental.mjs"
+          echo "17c168b7bd618960096f2dcf1626dd979e4519a858173414272e08bc8884bcdb  $RUNNER_TEMP/smthrs-harness/oxlint-incremental.mjs" | sha256sum -c -
+      - name: Prepare Smithers workspace (Browser)
+        id: prepare
+        shell: bash
+        env:
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" prepare \
+            --job browser \
+            --repo "${{ github.workspace }}" \
+            --ws "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --harness-dir "${{ runner.temp }}/smthrs-harness" \
+            --revision "${{ inputs.revision }}" \
+            --engine-mode "rc23"
+      - name: Probe Smithers CI cache via smthrs explain
+        id: probe
+        shell: bash
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/smthrs-cache/node-compile-cache
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" probe \
+            --ws "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --smthrs-node "${{ steps.smthrs-cli.outputs.node_bin }}" \
+            --smthrs-bin "${{ steps.smthrs-cli.outputs.smthrs_bin }}"
+      - name: Compute exact Playwright tool key (on miss)
+        id: tool-keys
+        if: steps.probe.outputs.need_setup == 'true'
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" tool-keys \
+            --repo "${{ github.workspace }}" \
+            --os "${{ runner.os }}" \
+            --arch "${{ runner.arch }}"
       - name: Install dependencies
         uses: ./.github/actions/setup
-      - name: Install Chromium
-        run: pnpm exec playwright install --with-deps chromium
-      - name: Run browser checks
-        run: pnpm check-browser
+        if: steps.probe.outputs.need_setup == 'true'
+      - name: Refresh Smithers runtime environment snapshot
+        if: steps.probe.outputs.need_setup == 'true'
+        shell: bash
+        env:
+          SMTHRS_STATIC_CACHE_DIR: ${{ runner.temp }}/smthrs-cache/static-tools
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" write-runtime-env \
+            --ws "${{ runner.temp }}/smthrs-ws"
+      - name: Restore Playwright Chromium cache (on miss)
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: pw-cache
+        if: steps.probe.outputs.need_setup == 'true'
+        with:
+          path: ~/.cache/ms-playwright
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-playwright-${{ steps.tool-keys.outputs.playwright_key }}
+      - name: Install Chromium (on miss)
+        if: steps.probe.outputs.need_setup == 'true'
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ] && [ -d "$HOME/.cache/ms-playwright" ]; then
+            pnpm exec playwright install-deps chromium
+          else
+            pnpm exec playwright install --with-deps chromium
+          fi
+      - name: Save Playwright Chromium cache (first miss)
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: steps.probe.outputs.need_setup == 'true' && steps.pw-cache.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cache/ms-playwright
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-playwright-${{ steps.tool-keys.outputs.playwright_key }}
+      - name: Execute Browser checks via smthrs ci
+        shell: bash
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/smthrs-cache/node-compile-cache
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
+        run: |
+
+          set -euo pipefail
+          rm -f "${{ runner.temp }}/smthrs-results.json"
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ steps.smthrs-cli.outputs.smthrs_bin }}" ci \
+            //:browser \
+            --workspace "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --jobs 1 \
+            --results-file "${{ runner.temp }}/smthrs-results.json"
+      - name: Record Smithers CI receipts and metrics
+        id: metrics
+        if: always()
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" record-metrics \
+            --results-files "${{ runner.temp }}/smthrs-results.json" \
+            --ws "${{ runner.temp }}/smthrs-ws" \
+            --job "browser" \
+            --leg "" \
+            --revision "${{ inputs.revision }}" \
+            --bundle-base-mode "n/a" \
+            --docker-images ""
+      - name: Save Smithers CI cache (when mutated)
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: success() && steps.metrics.outputs.cache_mutated == 'true'
+        with:
+          path: ${{ runner.temp }}/smthrs-cache
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-browser-${{ inputs.revision }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+  static-checks:
+    name: Static
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.revision }}
+      - name: Resolve Node >= 22.19.0 for Smithers CI
+        id: smthrs-node
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          check_node() {
+            local bin="$1"
+            [ -x "$bin" ] || return 1
+            "$bin" -e 'const [maj,min]=process.versions.node.split(".").map(Number); process.exit(maj>22||(maj===22&&min>=19)?0:1)' 2>/dev/null
+          }
+          CANDIDATE=""
+          if command -v node >/dev/null 2>&1 && check_node "$(command -v node)"; then
+            CANDIDATE="$(command -v node)"
+          else
+            for p in /opt/hostedtoolcache/node/24.*/x64/bin/node /opt/hostedtoolcache/node/22.*/x64/bin/node /opt/hostedtoolcache/node/24.*/arm64/bin/node /opt/hostedtoolcache/node/22.*/arm64/bin/node; do
+              if check_node "$p"; then CANDIDATE="$p"; break; fi
+            done
+          fi
+          if [ -n "$CANDIDATE" ]; then
+            echo "node_bin=$CANDIDATE" >> "$GITHUB_OUTPUT"
+            echo "need_setup_node=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "need_setup_node=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Setup Node 24 for Smithers CI
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.smthrs-node.outputs.need_setup_node == 'true'
+        with:
+          node-version: 24
+      - name: Restore published smithers-ci@1.0.0-rc.23
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: smthrs-tool-cache
+        with:
+          path: ${{ runner.temp }}/smthrs-tool
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-cli-1.0.0-rc.23-${{ runner.os }}-${{ runner.arch }}
+      - name: Ensure published smithers-ci@1.0.0-rc.23
+        id: smthrs-cli
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          SMTHRS_NODE="${{ steps.smthrs-node.outputs.node_bin }}"
+          if [ -z "$SMTHRS_NODE" ]; then SMTHRS_NODE="$(command -v node)"; fi
+          TOOL_DIR="${{ runner.temp }}/smthrs-tool"
+          SMTHRS_BIN="$TOOL_DIR/node_modules/@smthrs/cli/bin/smithers.mjs"
+          PKG_JSON="$TOOL_DIR/node_modules/smithers-ci/package.json"
+          INSTALLED_VER=""
+          if [ -f "$PKG_JSON" ]; then
+            INSTALLED_VER="$("$SMTHRS_NODE" -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).version" "$PKG_JSON" 2>/dev/null || true)"
+          fi
+          if [ ! -f "$SMTHRS_BIN" ] || [ "$INSTALLED_VER" != "1.0.0-rc.23" ]; then
+            rm -rf "$TOOL_DIR"
+            mkdir -p "$TOOL_DIR"
+            PATH="$(dirname "$SMTHRS_NODE"):$PATH" npm install --prefix "$TOOL_DIR" --no-audit --no-fund --no-save smithers-ci@1.0.0-rc.23
+          fi
+          VER="$("$SMTHRS_NODE" -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).version" "$PKG_JSON")"
+          test "$VER" = "1.0.0-rc.23"
+          echo "node_bin=$SMTHRS_NODE" >> "$GITHUB_OUTPUT"
+          echo "smthrs_bin=$SMTHRS_BIN" >> "$GITHUB_OUTPUT"
+      - name: Save published smithers-ci@1.0.0-rc.23 tool cache (first run only)
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: steps.smthrs-tool-cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/smthrs-tool
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-cli-1.0.0-rc.23-${{ runner.os }}-${{ runner.arch }}
+      - name: Restore Smithers CI cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: smthrs-cache-restore
+        with:
+          path: ${{ runner.temp }}/smthrs-cache
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-static-${{ inputs.revision }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: smthrs-xhigh-v2-${{ github.ref_name }}-static-
+      - name: Stage verified Smithers driver in $RUNNER_TEMP
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/smthrs-harness" "$RUNNER_TEMP/smthrs-ws" "$RUNNER_TEMP/smthrs-cache/static-tools"
+          ln -sfn "$RUNNER_TEMP/smthrs-tool/node_modules" "$RUNNER_TEMP/smthrs-ws/node_modules"
+          git fetch --no-tags --depth=1 --filter=blob:none origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/smithers-bench/driver.mjs" > "$RUNNER_TEMP/smthrs-harness/driver.mjs"
+          echo "5ec0961ad0d84a0d38323bcddbf59f252575c62425bfbd97c675e515a7d2bfce  $RUNNER_TEMP/smthrs-harness/driver.mjs" | sha256sum -c -
+          git show "$GITHUB_SHA:.github/smithers-bench/madge-preload.cjs" > "$RUNNER_TEMP/smthrs-harness/madge-preload.cjs"
+          echo "629365001c05edac187e9ffad08f1ff50598c0e6f062efb647c09836beb5a29b  $RUNNER_TEMP/smthrs-harness/madge-preload.cjs" | sha256sum -c -
+          git show "$GITHUB_SHA:.github/smithers-bench/oxlint-incremental.mjs" > "$RUNNER_TEMP/smthrs-harness/oxlint-incremental.mjs"
+          echo "17c168b7bd618960096f2dcf1626dd979e4519a858173414272e08bc8884bcdb  $RUNNER_TEMP/smthrs-harness/oxlint-incremental.mjs" | sha256sum -c -
+      - name: Prepare Smithers workspace (Static)
+        id: prepare
+        shell: bash
+        env:
+          SMTHRS_STATIC_CACHE_DIR: ${{ runner.temp }}/smthrs-cache/static-tools
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" prepare \
+            --job static-checks \
+            --repo "${{ github.workspace }}" \
+            --ws "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --harness-dir "${{ runner.temp }}/smthrs-harness" \
+            --revision "${{ inputs.revision }}" \
+            --engine-mode "rc23"
+      - name: Probe Smithers CI cache via smthrs explain
+        id: probe
+        shell: bash
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/smthrs-cache/node-compile-cache
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" probe \
+            --ws "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --smthrs-node "${{ steps.smthrs-cli.outputs.node_bin }}" \
+            --smthrs-bin "${{ steps.smthrs-cli.outputs.smthrs_bin }}"
+      - name: Install dependencies
+        uses: ./.github/actions/setup
+        if: steps.probe.outputs.need_setup == 'true'
+      - name: Refresh Smithers runtime environment snapshot
+        if: steps.probe.outputs.need_setup == 'true'
+        shell: bash
+        env:
+          SMTHRS_STATIC_CACHE_DIR: ${{ runner.temp }}/smthrs-cache/static-tools
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" write-runtime-env \
+            --ws "${{ runner.temp }}/smthrs-ws"
+      - name: Execute Static checks via smthrs ci
+        shell: bash
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/smthrs-cache/node-compile-cache
+          SMTHRS_STATIC_CACHE_DIR: ${{ runner.temp }}/smthrs-cache/static-tools
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
+        run: |
+
+          set -euo pipefail
+          rm -f "${{ runner.temp }}/smthrs-results-static-1.json" "${{ runner.temp }}/smthrs-results-static-2.json"
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ steps.smthrs-cli.outputs.smthrs_bin }}" ci \
+            //:static_lint //:static_jsdocs //:static_circular \
+            --workspace "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --jobs 3 \
+            --results-file "${{ runner.temp }}/smthrs-results-static-1.json"
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ steps.smthrs-cli.outputs.smthrs_bin }}" ci \
+            //:static_ai_docgen \
+            --workspace "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --jobs 1 \
+            --results-file "${{ runner.temp }}/smthrs-results-static-2.json"
+      - name: Record Smithers CI receipts and metrics
+        id: metrics
+        if: always()
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" record-metrics \
+            --results-files "${{ runner.temp }}/smthrs-results-static-1.json,${{ runner.temp }}/smthrs-results-static-2.json" \
+            --ws "${{ runner.temp }}/smthrs-ws" \
+            --job "static-checks" \
+            --leg "" \
+            --revision "${{ inputs.revision }}" \
+            --bundle-base-mode "n/a" \
+            --docker-images ""
+      - name: Save Smithers CI cache (when mutated)
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: success() && steps.metrics.outputs.cache_mutated == 'true'
+        with:
+          path: ${{ runner.temp }}/smthrs-cache
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-static-${{ inputs.revision }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+  dprint:
+    name: dprint plugin
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.revision }}
+      - name: Resolve Node >= 22.19.0 for Smithers CI
+        id: smthrs-node
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          check_node() {
+            local bin="$1"
+            [ -x "$bin" ] || return 1
+            "$bin" -e 'const [maj,min]=process.versions.node.split(".").map(Number); process.exit(maj>22||(maj===22&&min>=19)?0:1)' 2>/dev/null
+          }
+          CANDIDATE=""
+          if command -v node >/dev/null 2>&1 && check_node "$(command -v node)"; then
+            CANDIDATE="$(command -v node)"
+          else
+            for p in /opt/hostedtoolcache/node/24.*/x64/bin/node /opt/hostedtoolcache/node/22.*/x64/bin/node /opt/hostedtoolcache/node/24.*/arm64/bin/node /opt/hostedtoolcache/node/22.*/arm64/bin/node; do
+              if check_node "$p"; then CANDIDATE="$p"; break; fi
+            done
+          fi
+          if [ -n "$CANDIDATE" ]; then
+            echo "node_bin=$CANDIDATE" >> "$GITHUB_OUTPUT"
+            echo "need_setup_node=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "need_setup_node=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Setup Node 24 for Smithers CI
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.smthrs-node.outputs.need_setup_node == 'true'
+        with:
+          node-version: 24
+      - name: Restore published smithers-ci@1.0.0-rc.23
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: smthrs-tool-cache
+        with:
+          path: ${{ runner.temp }}/smthrs-tool
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-cli-1.0.0-rc.23-${{ runner.os }}-${{ runner.arch }}
+      - name: Ensure published smithers-ci@1.0.0-rc.23
+        id: smthrs-cli
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          SMTHRS_NODE="${{ steps.smthrs-node.outputs.node_bin }}"
+          if [ -z "$SMTHRS_NODE" ]; then SMTHRS_NODE="$(command -v node)"; fi
+          TOOL_DIR="${{ runner.temp }}/smthrs-tool"
+          SMTHRS_BIN="$TOOL_DIR/node_modules/@smthrs/cli/bin/smithers.mjs"
+          PKG_JSON="$TOOL_DIR/node_modules/smithers-ci/package.json"
+          INSTALLED_VER=""
+          if [ -f "$PKG_JSON" ]; then
+            INSTALLED_VER="$("$SMTHRS_NODE" -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).version" "$PKG_JSON" 2>/dev/null || true)"
+          fi
+          if [ ! -f "$SMTHRS_BIN" ] || [ "$INSTALLED_VER" != "1.0.0-rc.23" ]; then
+            rm -rf "$TOOL_DIR"
+            mkdir -p "$TOOL_DIR"
+            PATH="$(dirname "$SMTHRS_NODE"):$PATH" npm install --prefix "$TOOL_DIR" --no-audit --no-fund --no-save smithers-ci@1.0.0-rc.23
+          fi
+          VER="$("$SMTHRS_NODE" -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).version" "$PKG_JSON")"
+          test "$VER" = "1.0.0-rc.23"
+          echo "node_bin=$SMTHRS_NODE" >> "$GITHUB_OUTPUT"
+          echo "smthrs_bin=$SMTHRS_BIN" >> "$GITHUB_OUTPUT"
+      - name: Save published smithers-ci@1.0.0-rc.23 tool cache (first run only)
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: steps.smthrs-tool-cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/smthrs-tool
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-cli-1.0.0-rc.23-${{ runner.os }}-${{ runner.arch }}
+      - name: Restore Smithers CI cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: smthrs-cache-restore
+        with:
+          path: ${{ runner.temp }}/smthrs-cache
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-dprint-${{ inputs.revision }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: smthrs-xhigh-v2-${{ github.ref_name }}-dprint-
+      - name: Stage verified Smithers driver in $RUNNER_TEMP
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/smthrs-harness" "$RUNNER_TEMP/smthrs-ws" "$RUNNER_TEMP/smthrs-cache/static-tools"
+          ln -sfn "$RUNNER_TEMP/smthrs-tool/node_modules" "$RUNNER_TEMP/smthrs-ws/node_modules"
+          git fetch --no-tags --depth=1 --filter=blob:none origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/smithers-bench/driver.mjs" > "$RUNNER_TEMP/smthrs-harness/driver.mjs"
+          echo "5ec0961ad0d84a0d38323bcddbf59f252575c62425bfbd97c675e515a7d2bfce  $RUNNER_TEMP/smthrs-harness/driver.mjs" | sha256sum -c -
+          git show "$GITHUB_SHA:.github/smithers-bench/madge-preload.cjs" > "$RUNNER_TEMP/smthrs-harness/madge-preload.cjs"
+          echo "629365001c05edac187e9ffad08f1ff50598c0e6f062efb647c09836beb5a29b  $RUNNER_TEMP/smthrs-harness/madge-preload.cjs" | sha256sum -c -
+          git show "$GITHUB_SHA:.github/smithers-bench/oxlint-incremental.mjs" > "$RUNNER_TEMP/smthrs-harness/oxlint-incremental.mjs"
+          echo "17c168b7bd618960096f2dcf1626dd979e4519a858173414272e08bc8884bcdb  $RUNNER_TEMP/smthrs-harness/oxlint-incremental.mjs" | sha256sum -c -
+      - name: Prepare Smithers workspace (dprint plugin)
+        id: prepare
+        shell: bash
+        env:
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" prepare \
+            --job dprint \
+            --repo "${{ github.workspace }}" \
+            --ws "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --harness-dir "${{ runner.temp }}/smthrs-harness" \
+            --revision "${{ inputs.revision }}" \
+            --engine-mode "rc23"
+      - name: Probe Smithers CI cache via smthrs explain
+        id: probe
+        shell: bash
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/smthrs-cache/node-compile-cache
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" probe \
+            --ws "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --smthrs-node "${{ steps.smthrs-cli.outputs.node_bin }}" \
+            --smthrs-bin "${{ steps.smthrs-cli.outputs.smthrs_bin }}"
+      - name: Compute exact Rust/Cargo tool key (on miss)
+        id: tool-keys
+        if: steps.probe.outputs.need_setup == 'true'
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" tool-keys \
+            --repo "${{ github.workspace }}" \
+            --os "${{ runner.os }}" \
+            --arch "${{ runner.arch }}"
+      - name: Install dependencies
+        uses: ./.github/actions/setup
+        if: steps.probe.outputs.need_setup == 'true'
+        with:
+          rust: true
+      - name: Refresh Smithers runtime environment snapshot
+        if: steps.probe.outputs.need_setup == 'true'
+        shell: bash
+        env:
+          SMTHRS_STATIC_CACHE_DIR: ${{ runner.temp }}/smthrs-cache/static-tools
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" write-runtime-env \
+            --ws "${{ runner.temp }}/smthrs-ws"
+      - name: Restore Cargo target cache (on miss)
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: steps.probe.outputs.need_setup == 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            packages/tools/dprint/target
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-dprint-cargo-${{ steps.tool-keys.outputs.rust_key }}
+          restore-keys: smthrs-xhigh-v2-${{ github.ref_name }}-dprint-cargo-
+      - name: Execute dprint plugin via smthrs ci
+        shell: bash
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/smthrs-cache/node-compile-cache
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
+        run: |
+
+          set -euo pipefail
+          rm -f "${{ runner.temp }}/smthrs-results.json"
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ steps.smthrs-cli.outputs.smthrs_bin }}" ci \
+            //:dprint_plugin \
+            --workspace "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --jobs 1 \
+            --results-file "${{ runner.temp }}/smthrs-results.json"
+      - name: Save Cargo target cache (on miss)
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: success() && steps.probe.outputs.need_setup == 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            packages/tools/dprint/target
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-dprint-cargo-${{ steps.tool-keys.outputs.rust_key }}-${{ github.run_id }}
+      - name: Record Smithers CI receipts and metrics
+        id: metrics
+        if: always()
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" record-metrics \
+            --results-files "${{ runner.temp }}/smthrs-results.json" \
+            --ws "${{ runner.temp }}/smthrs-ws" \
+            --job "dprint" \
+            --leg "" \
+            --revision "${{ inputs.revision }}" \
+            --bundle-base-mode "n/a" \
+            --docker-images ""
+      - name: Save Smithers CI cache (when mutated)
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: success() && steps.metrics.outputs.cache_mutated == 'true'
+        with:
+          path: ${{ runner.temp }}/smthrs-cache
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-dprint-${{ inputs.revision }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+  test-node-minimum:
+    name: Test (Node 22.19.0 minimum)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.revision }}
+      - name: Resolve Node >= 22.19.0 for Smithers CI
+        id: smthrs-node
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          check_node() {
+            local bin="$1"
+            [ -x "$bin" ] || return 1
+            "$bin" -e 'const [maj,min]=process.versions.node.split(".").map(Number); process.exit(maj>22||(maj===22&&min>=19)?0:1)' 2>/dev/null
+          }
+          CANDIDATE=""
+          if command -v node >/dev/null 2>&1 && check_node "$(command -v node)"; then
+            CANDIDATE="$(command -v node)"
+          else
+            for p in /opt/hostedtoolcache/node/24.*/x64/bin/node /opt/hostedtoolcache/node/22.*/x64/bin/node /opt/hostedtoolcache/node/24.*/arm64/bin/node /opt/hostedtoolcache/node/22.*/arm64/bin/node; do
+              if check_node "$p"; then CANDIDATE="$p"; break; fi
+            done
+          fi
+          if [ -n "$CANDIDATE" ]; then
+            echo "node_bin=$CANDIDATE" >> "$GITHUB_OUTPUT"
+            echo "need_setup_node=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "need_setup_node=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Setup Node 24 for Smithers CI
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.smthrs-node.outputs.need_setup_node == 'true'
+        with:
+          node-version: 24
+      - name: Restore published smithers-ci@1.0.0-rc.23
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: smthrs-tool-cache
+        with:
+          path: ${{ runner.temp }}/smthrs-tool
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-cli-1.0.0-rc.23-${{ runner.os }}-${{ runner.arch }}
+      - name: Ensure published smithers-ci@1.0.0-rc.23
+        id: smthrs-cli
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          SMTHRS_NODE="${{ steps.smthrs-node.outputs.node_bin }}"
+          if [ -z "$SMTHRS_NODE" ]; then SMTHRS_NODE="$(command -v node)"; fi
+          TOOL_DIR="${{ runner.temp }}/smthrs-tool"
+          SMTHRS_BIN="$TOOL_DIR/node_modules/@smthrs/cli/bin/smithers.mjs"
+          PKG_JSON="$TOOL_DIR/node_modules/smithers-ci/package.json"
+          INSTALLED_VER=""
+          if [ -f "$PKG_JSON" ]; then
+            INSTALLED_VER="$("$SMTHRS_NODE" -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).version" "$PKG_JSON" 2>/dev/null || true)"
+          fi
+          if [ ! -f "$SMTHRS_BIN" ] || [ "$INSTALLED_VER" != "1.0.0-rc.23" ]; then
+            rm -rf "$TOOL_DIR"
+            mkdir -p "$TOOL_DIR"
+            PATH="$(dirname "$SMTHRS_NODE"):$PATH" npm install --prefix "$TOOL_DIR" --no-audit --no-fund --no-save smithers-ci@1.0.0-rc.23
+          fi
+          VER="$("$SMTHRS_NODE" -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).version" "$PKG_JSON")"
+          test "$VER" = "1.0.0-rc.23"
+          echo "node_bin=$SMTHRS_NODE" >> "$GITHUB_OUTPUT"
+          echo "smthrs_bin=$SMTHRS_BIN" >> "$GITHUB_OUTPUT"
+      - name: Save published smithers-ci@1.0.0-rc.23 tool cache (first run only)
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: steps.smthrs-tool-cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/smthrs-tool
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-cli-1.0.0-rc.23-${{ runner.os }}-${{ runner.arch }}
+      - name: Restore Smithers CI cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: smthrs-cache-restore
+        with:
+          path: ${{ runner.temp }}/smthrs-cache
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-test-node-minimum-${{ inputs.revision }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: smthrs-xhigh-v2-${{ github.ref_name }}-test-node-minimum-
+      - name: Stage verified Smithers driver in $RUNNER_TEMP
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/smthrs-harness" "$RUNNER_TEMP/smthrs-ws" "$RUNNER_TEMP/smthrs-cache/static-tools"
+          ln -sfn "$RUNNER_TEMP/smthrs-tool/node_modules" "$RUNNER_TEMP/smthrs-ws/node_modules"
+          git fetch --no-tags --depth=1 --filter=blob:none origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/smithers-bench/driver.mjs" > "$RUNNER_TEMP/smthrs-harness/driver.mjs"
+          echo "5ec0961ad0d84a0d38323bcddbf59f252575c62425bfbd97c675e515a7d2bfce  $RUNNER_TEMP/smthrs-harness/driver.mjs" | sha256sum -c -
+          git show "$GITHUB_SHA:.github/smithers-bench/madge-preload.cjs" > "$RUNNER_TEMP/smthrs-harness/madge-preload.cjs"
+          echo "629365001c05edac187e9ffad08f1ff50598c0e6f062efb647c09836beb5a29b  $RUNNER_TEMP/smthrs-harness/madge-preload.cjs" | sha256sum -c -
+          git show "$GITHUB_SHA:.github/smithers-bench/oxlint-incremental.mjs" > "$RUNNER_TEMP/smthrs-harness/oxlint-incremental.mjs"
+          echo "17c168b7bd618960096f2dcf1626dd979e4519a858173414272e08bc8884bcdb  $RUNNER_TEMP/smthrs-harness/oxlint-incremental.mjs" | sha256sum -c -
+      - name: Prepare Smithers workspace (Test Node 22.19.0 minimum)
+        id: prepare
+        shell: bash
+        env:
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" prepare \
+            --job test-node-minimum \
+            --repo "${{ github.workspace }}" \
+            --ws "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --harness-dir "${{ runner.temp }}/smthrs-harness" \
+            --revision "${{ inputs.revision }}" \
+            --engine-mode "rc23"
+      - name: Probe Smithers CI cache via smthrs explain
+        id: probe
+        shell: bash
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/smthrs-cache/node-compile-cache
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" probe \
+            --ws "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --smthrs-node "${{ steps.smthrs-cli.outputs.node_bin }}" \
+            --smthrs-bin "${{ steps.smthrs-cli.outputs.smthrs_bin }}"
+      - name: Install dependencies
+        uses: ./.github/actions/setup
+        if: steps.probe.outputs.need_setup == 'true'
+        with:
+          node-version: 22.19.0
+      - name: Refresh Smithers runtime environment snapshot
+        if: steps.probe.outputs.need_setup == 'true'
+        shell: bash
+        env:
+          SMTHRS_STATIC_CACHE_DIR: ${{ runner.temp }}/smthrs-cache/static-tools
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" write-runtime-env \
+            --ws "${{ runner.temp }}/smthrs-ws"
+      - name: Execute Test (Node 22.19.0 minimum) via smthrs ci
+        shell: bash
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/smthrs-cache/node-compile-cache
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
+        run: |
+
+          set -euo pipefail
+          rm -f "${{ runner.temp }}/smthrs-results.json"
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ steps.smthrs-cli.outputs.smthrs_bin }}" ci \
+            //:test_leg \
+            --workspace "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --jobs 1 \
+            --results-file "${{ runner.temp }}/smthrs-results.json"
+      - name: Record Smithers CI receipts and metrics
+        id: metrics
+        if: always()
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" record-metrics \
+            --results-files "${{ runner.temp }}/smthrs-results.json" \
+            --ws "${{ runner.temp }}/smthrs-ws" \
+            --job "test-node-minimum" \
+            --leg "" \
+            --revision "${{ inputs.revision }}" \
+            --bundle-base-mode "n/a" \
+            --docker-images ""
+      - name: Save Smithers CI cache (when mutated)
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: success() && steps.metrics.outputs.cache_mutated == 'true'
+        with:
+          path: ${{ runner.temp }}/smthrs-cache
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-test-node-minimum-${{ inputs.revision }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+  doctest:
+    name: Test (Documentation)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.revision }}
+      - name: Resolve Node >= 22.19.0 for Smithers CI
+        id: smthrs-node
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          check_node() {
+            local bin="$1"
+            [ -x "$bin" ] || return 1
+            "$bin" -e 'const [maj,min]=process.versions.node.split(".").map(Number); process.exit(maj>22||(maj===22&&min>=19)?0:1)' 2>/dev/null
+          }
+          CANDIDATE=""
+          if command -v node >/dev/null 2>&1 && check_node "$(command -v node)"; then
+            CANDIDATE="$(command -v node)"
+          else
+            for p in /opt/hostedtoolcache/node/24.*/x64/bin/node /opt/hostedtoolcache/node/22.*/x64/bin/node /opt/hostedtoolcache/node/24.*/arm64/bin/node /opt/hostedtoolcache/node/22.*/arm64/bin/node; do
+              if check_node "$p"; then CANDIDATE="$p"; break; fi
+            done
+          fi
+          if [ -n "$CANDIDATE" ]; then
+            echo "node_bin=$CANDIDATE" >> "$GITHUB_OUTPUT"
+            echo "need_setup_node=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "need_setup_node=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Setup Node 24 for Smithers CI
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.smthrs-node.outputs.need_setup_node == 'true'
+        with:
+          node-version: 24
+      - name: Restore published smithers-ci@1.0.0-rc.23
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: smthrs-tool-cache
+        with:
+          path: ${{ runner.temp }}/smthrs-tool
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-cli-1.0.0-rc.23-${{ runner.os }}-${{ runner.arch }}
+      - name: Ensure published smithers-ci@1.0.0-rc.23
+        id: smthrs-cli
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          SMTHRS_NODE="${{ steps.smthrs-node.outputs.node_bin }}"
+          if [ -z "$SMTHRS_NODE" ]; then SMTHRS_NODE="$(command -v node)"; fi
+          TOOL_DIR="${{ runner.temp }}/smthrs-tool"
+          SMTHRS_BIN="$TOOL_DIR/node_modules/@smthrs/cli/bin/smithers.mjs"
+          PKG_JSON="$TOOL_DIR/node_modules/smithers-ci/package.json"
+          INSTALLED_VER=""
+          if [ -f "$PKG_JSON" ]; then
+            INSTALLED_VER="$("$SMTHRS_NODE" -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).version" "$PKG_JSON" 2>/dev/null || true)"
+          fi
+          if [ ! -f "$SMTHRS_BIN" ] || [ "$INSTALLED_VER" != "1.0.0-rc.23" ]; then
+            rm -rf "$TOOL_DIR"
+            mkdir -p "$TOOL_DIR"
+            PATH="$(dirname "$SMTHRS_NODE"):$PATH" npm install --prefix "$TOOL_DIR" --no-audit --no-fund --no-save smithers-ci@1.0.0-rc.23
+          fi
+          VER="$("$SMTHRS_NODE" -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).version" "$PKG_JSON")"
+          test "$VER" = "1.0.0-rc.23"
+          echo "node_bin=$SMTHRS_NODE" >> "$GITHUB_OUTPUT"
+          echo "smthrs_bin=$SMTHRS_BIN" >> "$GITHUB_OUTPUT"
+      - name: Save published smithers-ci@1.0.0-rc.23 tool cache (first run only)
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: steps.smthrs-tool-cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/smthrs-tool
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-cli-1.0.0-rc.23-${{ runner.os }}-${{ runner.arch }}
+      - name: Restore Smithers CI cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: smthrs-cache-restore
+        with:
+          path: ${{ runner.temp }}/smthrs-cache
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-doctest-${{ inputs.revision }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: smthrs-xhigh-v2-${{ github.ref_name }}-doctest-
+      - name: Stage verified Smithers driver in $RUNNER_TEMP
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/smthrs-harness" "$RUNNER_TEMP/smthrs-ws" "$RUNNER_TEMP/smthrs-cache/static-tools"
+          ln -sfn "$RUNNER_TEMP/smthrs-tool/node_modules" "$RUNNER_TEMP/smthrs-ws/node_modules"
+          git fetch --no-tags --depth=1 --filter=blob:none origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/smithers-bench/driver.mjs" > "$RUNNER_TEMP/smthrs-harness/driver.mjs"
+          echo "5ec0961ad0d84a0d38323bcddbf59f252575c62425bfbd97c675e515a7d2bfce  $RUNNER_TEMP/smthrs-harness/driver.mjs" | sha256sum -c -
+          git show "$GITHUB_SHA:.github/smithers-bench/madge-preload.cjs" > "$RUNNER_TEMP/smthrs-harness/madge-preload.cjs"
+          echo "629365001c05edac187e9ffad08f1ff50598c0e6f062efb647c09836beb5a29b  $RUNNER_TEMP/smthrs-harness/madge-preload.cjs" | sha256sum -c -
+          git show "$GITHUB_SHA:.github/smithers-bench/oxlint-incremental.mjs" > "$RUNNER_TEMP/smthrs-harness/oxlint-incremental.mjs"
+          echo "17c168b7bd618960096f2dcf1626dd979e4519a858173414272e08bc8884bcdb  $RUNNER_TEMP/smthrs-harness/oxlint-incremental.mjs" | sha256sum -c -
+      - name: Prepare Smithers workspace (Test Documentation)
+        id: prepare
+        shell: bash
+        env:
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" prepare \
+            --job doctest \
+            --repo "${{ github.workspace }}" \
+            --ws "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --harness-dir "${{ runner.temp }}/smthrs-harness" \
+            --revision "${{ inputs.revision }}" \
+            --engine-mode "rc23"
+      - name: Probe Smithers CI cache via smthrs explain
+        id: probe
+        shell: bash
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/smthrs-cache/node-compile-cache
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" probe \
+            --ws "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --smthrs-node "${{ steps.smthrs-cli.outputs.node_bin }}" \
+            --smthrs-bin "${{ steps.smthrs-cli.outputs.smthrs_bin }}"
+      - name: Install dependencies
+        uses: ./.github/actions/setup
+        if: steps.probe.outputs.need_setup == 'true'
+      - name: Refresh Smithers runtime environment snapshot
+        if: steps.probe.outputs.need_setup == 'true'
+        shell: bash
+        env:
+          SMTHRS_STATIC_CACHE_DIR: ${{ runner.temp }}/smthrs-cache/static-tools
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" write-runtime-env \
+            --ws "${{ runner.temp }}/smthrs-ws"
+      - name: Execute Test (Documentation) via smthrs ci
+        shell: bash
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/smthrs-cache/node-compile-cache
+          SMTHRS_HARNESS_DIR: ${{ runner.temp }}/smthrs-harness
+          SMTHRS_CACHE_DIR: ${{ runner.temp }}/smthrs-cache
+          SMTHRS_NODE_BIN: ${{ steps.smthrs-cli.outputs.node_bin }}
+        run: |
+
+          set -euo pipefail
+          rm -f "${{ runner.temp }}/smthrs-results.json"
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ steps.smthrs-cli.outputs.smthrs_bin }}" ci \
+            //:doctest \
+            --workspace "${{ runner.temp }}/smthrs-ws" \
+            --cache-dir "${{ runner.temp }}/smthrs-cache" \
+            --jobs 1 \
+            --results-file "${{ runner.temp }}/smthrs-results.json"
+      - name: Record Smithers CI receipts and metrics
+        id: metrics
+        if: always()
+        shell: bash
+        run: |
+
+          set -euo pipefail
+          "${{ steps.smthrs-cli.outputs.node_bin }}" "${{ runner.temp }}/smthrs-harness/driver.mjs" record-metrics \
+            --results-files "${{ runner.temp }}/smthrs-results.json" \
+            --ws "${{ runner.temp }}/smthrs-ws" \
+            --job "doctest" \
+            --leg "" \
+            --revision "${{ inputs.revision }}" \
+            --bundle-base-mode "n/a" \
+            --docker-images ""
+      - name: Save Smithers CI cache (when mutated)
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: success() && steps.metrics.outputs.cache_mutated == 'true'
+        with:
+          path: ${{ runner.temp }}/smthrs-cache
+          key: smthrs-xhigh-v2-${{ github.ref_name }}-doctest-${{ inputs.revision }}-${{ github.run_id }}-${{ github.run_attempt }}
