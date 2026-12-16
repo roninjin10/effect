@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="286" viewBox="0 0 920 286" font-family="Arial, sans-serif">
+<title>WhatsABI  /  pnpm smithers affected in seconds by merged PR</title>
+<rect width="920" height="286" rx="12" fill="#f8fafc"/>
+<text x="26" y="34" font-size="18" fill="#14283d" text-anchor="start" font-weight="700">WhatsABI  /  pnpm smithers affected</text>
+<rect x="516" y="21" width="13" height="13" fill="#566989" rx="3"/>
+<text x="537" y="33" font-size="16" fill="#566989" text-anchor="start" font-weight="600">Full  3.05s avg</text>
+<rect x="695" y="21" width="13" height="13" fill="#00865f" rx="3"/>
+<text x="716" y="33" font-size="16" fill="#00865f" text-anchor="start" font-weight="600">Affected  2.64s avg</text>
+<path d="M66 231H896" stroke="#d9e2eb"/>
+<text x="55" y="236" font-size="14" fill="#45566b" text-anchor="end" font-weight="400">0s</text>
+<path d="M66 190H896" stroke="#d9e2eb"/>
+<text x="55" y="195" font-size="14" fill="#45566b" text-anchor="end" font-weight="400">1.5s</text>
+<path d="M66 149H896" stroke="#d9e2eb"/>
+<text x="55" y="154" font-size="14" fill="#45566b" text-anchor="end" font-weight="400">3s</text>
+<path d="M66 108H896" stroke="#d9e2eb"/>
+<text x="55" y="113" font-size="14" fill="#45566b" text-anchor="end" font-weight="400">4.5s</text>
+<path d="M66 67H896" stroke="#d9e2eb"/>
+<text x="55" y="72" font-size="14" fill="#45566b" text-anchor="end" font-weight="400">6s</text>
+<rect x="79.92" y="138.70" width="17.00" height="92.30" fill="#566989" rx="1.8"><title>#210 full 3.377s</title></rect>
+<rect x="98.92" y="78.27" width="17.00" height="152.73" fill="#00865f" rx="1.8"><title>#210 affected 5.588s</title></rect>
+<text x="98" y="259" font-size="14" fill="#45566b" text-anchor="middle" font-weight="400">#210</text>
+<rect x="143.77" y="163.99" width="17.00" height="67.01" fill="#566989" rx="1.8"><title>#213 full 2.451s</title></rect>
+<rect x="162.77" y="190.92" width="17.00" height="40.08" fill="#00865f" rx="1.8"><title>#213 affected 1.466s</title></rect>
+<text x="162" y="259" font-size="14" fill="#45566b" text-anchor="middle" font-weight="400">#213</text>
+<rect x="207.62" y="172.55" width="17.00" height="58.45" fill="#566989" rx="1.8"><title>#214 full 2.138s</title></rect>
+<rect x="226.62" y="191.70" width="17.00" height="39.30" fill="#00865f" rx="1.8"><title>#214 affected 1.438s</title></rect>
+<text x="226" y="259" font-size="14" fill="#45566b" text-anchor="middle" font-weight="400">#214</text>
+<rect x="271.46" y="134.43" width="17.00" height="96.57" fill="#566989" rx="1.8"><title>#216 full 3.533s</title></rect>
+<rect x="290.46" y="153.69" width="17.00" height="77.31" fill="#00865f" rx="1.8"><title>#216 affected 2.828s</title></rect>
+<text x="289" y="259" font-size="14" fill="#45566b" text-anchor="middle" font-weight="400">#216</text>
+<rect x="335.31" y="142.40" width="17.00" height="88.60" fill="#566989" rx="1.8"><title>#217 full 3.241s</title></rect>
+<rect x="354.31" y="166.25" width="17.00" height="64.75" fill="#00865f" rx="1.8"><title>#217 affected 2.369s</title></rect>
+<text x="353" y="259" font-size="14" fill="#45566b" text-anchor="middle" font-weight="400">#217</text>
+<rect x="399.15" y="163.48" width="17.00" height="67.52" fill="#566989" rx="1.8"><title>#218 full 2.470s</title></rect>
+<rect x="418.15" y="115.31" width="17.00" height="115.69" fill="#00865f" rx="1.8"><title>#218 affected 4.233s</title></rect>
+<text x="417" y="259" font-size="14" fill="#45566b" text-anchor="middle" font-weight="400">#218</text>
+<rect x="463.00" y="172.85" width="17.00" height="58.15" fill="#566989" rx="1.8"><title>#219 full 2.127s</title></rect>
+<rect x="482.00" y="124.05" width="17.00" height="106.95" fill="#00865f" rx="1.8"><title>#219 affected 3.913s</title></rect>
+<text x="481" y="259" font-size="14" fill="#45566b" text-anchor="middle" font-weight="400">#219</text>
+<rect x="526.85" y="130.05" width="17.00" height="100.95" fill="#566989" rx="1.8"><title>#221 full 3.693s</title></rect>
+<rect x="545.85" y="136.87" width="17.00" height="94.13" fill="#00865f" rx="1.8"><title>#221 affected 3.444s</title></rect>
+<text x="545" y="259" font-size="14" fill="#45566b" text-anchor="middle" font-weight="400">#221</text>
+<rect x="590.69" y="140.72" width="17.00" height="90.28" fill="#566989" rx="1.8"><title>#225 full 3.303s</title></rect>
+<rect x="609.69" y="151.87" width="17.00" height="79.13" fill="#00865f" rx="1.8"><title>#225 affected 2.895s</title></rect>
+<text x="609" y="259" font-size="14" fill="#45566b" text-anchor="middle" font-weight="400">#225</text>
+<rect x="654.54" y="156.81" width="17.00" height="74.19" fill="#566989" rx="1.8"><title>#229 full 2.714s</title></rect>
+<rect x="673.54" y="175.16" width="17.00" height="55.84" fill="#00865f" rx="1.8"><title>#229 affected 2.043s</title></rect>
+<text x="673" y="259" font-size="14" fill="#45566b" text-anchor="middle" font-weight="400">#229</text>
+<rect x="718.38" y="153.99" width="17.00" height="77.01" fill="#566989" rx="1.8"><title>#233 full 2.817s</title></rect>
+<rect x="737.38" y="205.96" width="17.00" height="25.04" fill="#00865f" rx="1.8"><title>#233 affected 0.916s</title></rect>
+<text x="736" y="259" font-size="14" fill="#45566b" text-anchor="middle" font-weight="400">#233</text>
+<rect x="782.23" y="130.21" width="17.00" height="100.79" fill="#566989" rx="1.8"><title>#234 full 3.688s</title></rect>
+<rect x="801.23" y="181.65" width="17.00" height="49.35" fill="#00865f" rx="1.8"><title>#234 affected 1.806s</title></rect>
+<text x="800" y="259" font-size="14" fill="#45566b" text-anchor="middle" font-weight="400">#234</text>
+<rect x="846.08" y="119.79" width="17.00" height="111.21" fill="#566989" rx="1.8"><title>#235 full 4.069s</title></rect>
+<rect x="865.08" y="194.40" width="17.00" height="36.60" fill="#00865f" rx="1.8"><title>#235 affected 1.339s</title></rect>
+<text x="864" y="259" font-size="14" fill="#45566b" text-anchor="middle" font-weight="400">#235</text>
+</svg>
