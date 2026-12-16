@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="286" viewBox="0 0 920 286" font-family="Arial, sans-serif">
+<title>T3 Code  /  Web unit tests in seconds by merged PR</title>
+<rect width="920" height="286" rx="12" fill="#f8fafc"/>
+<text x="26" y="34" font-size="18" fill="#14283d" text-anchor="start" font-weight="700">T3 Code  /  Web unit tests</text>
+<rect x="516" y="21" width="13" height="13" fill="#566989" rx="3"/>
+<text x="537" y="33" font-size="16" fill="#566989" text-anchor="start" font-weight="600">Full  146.69s avg</text>
+<rect x="695" y="21" width="13" height="13" fill="#00865f" rx="3"/>
+<text x="716" y="33" font-size="16" fill="#00865f" text-anchor="start" font-weight="600">Affected  45.89s avg</text>
+<path d="M66 231H896" stroke="#d9e2eb"/>
+<text x="55" y="236" font-size="14" fill="#45566b" text-anchor="end" font-weight="400">0s</text>
+<path d="M66 190H896" stroke="#d9e2eb"/>
+<text x="55" y="195" font-size="14" fill="#45566b" text-anchor="end" font-weight="400">50s</text>
+<path d="M66 149H896" stroke="#d9e2eb"/>
+<text x="55" y="154" font-size="14" fill="#45566b" text-anchor="end" font-weight="400">100s</text>
+<path d="M66 108H896" stroke="#d9e2eb"/>
+<text x="55" y="113" font-size="14" fill="#45566b" text-anchor="end" font-weight="400">150s</text>
+<path d="M66 67H896" stroke="#d9e2eb"/>
+<text x="55" y="72" font-size="14" fill="#45566b" text-anchor="end" font-weight="400">200s</text>
+<rect x="68.87" y="102.43" width="9.96" height="128.57" fill="#566989" rx="1.8"><title>#57810 full 156.796s</title></rect>
+<rect x="80.83" y="218.82" width="9.96" height="12.18" fill="#00865f" rx="1.8"><title>#57810 affected 14.852s</title></rect>
+<text x="80" y="259" font-size="14" fill="#45566b" text-anchor="middle" font-weight="400">#57810</text>
+<rect x="96.54" y="103.66" width="9.96" height="127.34" fill="#566989" rx="1.8"><title>#57838 full 155.288s</title></rect>
+<rect x="108.50" y="133.48" width="9.96" height="97.52" fill="#00865f" rx="1.8"><title>#57838 affected 118.923s</title></rect>
+<rect x="124.21" y="102.09" width="9.96" height="128.91" fill="#566989" rx="1.8"><title>#57515 full 157.207s</title></rect>
+<rect x="136.17" y="115.31" width="9.96" height="115.69" fill="#00865f" rx="1.8"><title>#57515 affected 141.084s</title></rect>
+<rect x="151.87" y="97.99" width="9.96" height="133.01" fill="#566989" rx="1.8"><title>#57448 full 162.213s</title></rect>
+<rect x="163.83" y="96.34" width="9.96" height="134.66" fill="#00865f" rx="1.8"><title>#57448 affected 164.225s</title></rect>
+<text x="163" y="259" font-size="14" fill="#45566b" text-anchor="middle" font-weight="400">#57448</text>
+<rect x="179.54" y="97.76" width="9.96" height="133.24" fill="#566989" rx="1.8"><title>#57460 full 162.483s</title></rect>
+<rect x="191.50" y="95.48" width="9.96" height="135.52" fill="#00865f" rx="1.8"><title>#57460 affected 165.272s</title></rect>
+<rect x="207.21" y="98.17" width="9.96" height="132.83" fill="#566989" rx="1.8"><title>#56301 full 161.989s</title></rect>
+<rect x="219.17" y="162.01" width="9.96" height="68.99" fill="#00865f" rx="1.8"><title>#56301 affected 84.139s</title></rect>
+<rect x="234.87" y="128.85" width="9.96" height="102.15" fill="#566989" rx="1.8"><title>#57822 full 124.573s</title></rect>
+<rect x="246.83" y="153.28" width="9.96" height="77.72" fill="#00865f" rx="1.8"><title>#57822 affected 94.786s</title></rect>
+<text x="246" y="259" font-size="14" fill="#45566b" text-anchor="middle" font-weight="400">#57822</text>
+<rect x="262.54" y="133.83" width="9.96" height="97.17" fill="#566989" rx="1.8"><title>#57809 full 118.501s</title></rect>
+<rect x="274.50" y="222.82" width="9.96" height="8.18" fill="#00865f" rx="1.8"><title>#57809 affected 9.972s</title></rect>
+<rect x="290.21" y="134.71" width="9.96" height="96.29" fill="#566989" rx="1.8"><title>#56917 full 117.422s</title></rect>
+<rect x="302.17" y="223.27" width="9.96" height="7.73" fill="#00865f" rx="1.8"><title>#56917 affected 9.423s</title></rect>
+<rect x="317.87" y="113.27" width="9.96" height="117.73" fill="#566989" rx="1.8"><title>#56870 full 143.577s</title></rect>
+<rect x="329.83" y="219.16" width="9.96" height="11.84" fill="#00865f" rx="1.8"><title>#56870 affected 14.436s</title></rect>
+<text x="329" y="259" font-size="14" fill="#45566b" text-anchor="middle" font-weight="400">#56870</text>
+<rect x="345.54" y="115.69" width="9.96" height="115.31" fill="#566989" rx="1.8"><title>#56764 full 140.623s</title></rect>
+<rect x="357.50" y="197.08" width="9.96" height="33.92" fill="#00865f" rx="1.8"><title>#56764 affected 41.360s</title></rect>
+<rect x="373.21" y="116.12" width="9.96" height="114.88" fill="#566989" rx="1.8"><title>#56786 full 140.096s</title></rect>
+<rect x="385.17" y="221.71" width="9.96" height="9.29" fill="#00865f" rx="1.8"><title>#56786 affected 11.329s</title></rect>
+<rect x="400.87" y="97.88" width="9.96" height="133.12" fill="#566989" rx="1.8"><title>#56507 full 162.344s</title></rect>
+<rect x="412.83" y="218.20" width="9.96" height="12.80" fill="#00865f" rx="1.8"><title>#56507 affected 15.609s</title></rect>
+<text x="412" y="259" font-size="14" fill="#45566b" text-anchor="middle" font-weight="400">#56507</text>
+<rect x="428.54" y="100.60" width="9.96" height="130.40" fill="#566989" rx="1.8"><title>#56508 full 159.021s</title></rect>
+<rect x="440.50" y="137.50" width="9.96" height="93.50" fill="#00865f" rx="1.8"><title>#56508 affected 114.027s</title></rect>
+<rect x="456.21" y="99.99" width="9.96" height="131.01" fill="#566989" rx="1.8"><title>#56520 full 159.767s</title></rect>
+<rect x="468.17" y="145.40" width="9.96" height="85.60" fill="#00865f" rx="1.8"><title>#56520 affected 104.386s</title></rect>
+<rect x="483.87" y="116.25" width="9.96" height="114.75" fill="#566989" rx="1.8"><title>#57877 full 139.941s</title></rect>
+<rect x="495.83" y="218.62" width="9.96" height="12.38" fill="#00865f" rx="1.8"><title>#57877 affected 15.103s</title></rect>
+<text x="495" y="259" font-size="14" fill="#45566b" text-anchor="middle" font-weight="400">#57877</text>
+<rect x="511.54" y="117.44" width="9.96" height="113.56" fill="#566989" rx="1.8"><title>#57839 full 138.485s</title></rect>
+<rect x="523.50" y="209.56" width="9.96" height="21.44" fill="#00865f" rx="1.8"><title>#57839 affected 26.145s</title></rect>
+<rect x="539.21" y="116.27" width="9.96" height="114.73" fill="#566989" rx="1.8"><title>#57756 full 139.912s</title></rect>
+<rect x="551.17" y="220.59" width="9.96" height="10.41" fill="#00865f" rx="1.8"><title>#57756 affected 12.694s</title></rect>
+<rect x="566.87" y="100.12" width="9.96" height="130.88" fill="#566989" rx="1.8"><title>#57826 full 159.611s</title></rect>
+<rect x="578.83" y="218.32" width="9.96" height="12.68" fill="#00865f" rx="1.8"><title>#57826 affected 15.459s</title></rect>
+<text x="578" y="259" font-size="14" fill="#45566b" text-anchor="middle" font-weight="400">#57826</text>
+<rect x="594.54" y="99.35" width="9.96" height="131.65" fill="#566989" rx="1.8"><title>#57850 full 160.545s</title></rect>
+<rect x="606.50" y="219.45" width="9.96" height="11.55" fill="#00865f" rx="1.8"><title>#57850 affected 14.091s</title></rect>
+<rect x="622.21" y="98.57" width="9.96" height="132.43" fill="#566989" rx="1.8"><title>#57799 full 161.504s</title></rect>
+<rect x="634.17" y="215.62" width="9.96" height="15.38" fill="#00865f" rx="1.8"><title>#57799 affected 18.758s</title></rect>
+<rect x="649.87" y="120.98" width="9.96" height="110.02" fill="#566989" rx="1.8"><title>#57818 full 134.174s</title></rect>
+<rect x="661.83" y="217.83" width="9.96" height="13.17" fill="#00865f" rx="1.8"><title>#57818 affected 16.060s</title></rect>
+<text x="661" y="259" font-size="14" fill="#45566b" text-anchor="middle" font-weight="400">#57818</text>
+<rect x="677.54" y="119.96" width="9.96" height="111.04" fill="#566989" rx="1.8"><title>#57821 full 135.417s</title></rect>
+<rect x="689.50" y="220.36" width="9.96" height="10.64" fill="#00865f" rx="1.8"><title>#57821 affected 12.978s</title></rect>
+<rect x="705.21" y="119.33" width="9.96" height="111.67" fill="#566989" rx="1.8"><title>#57835 full 136.177s</title></rect>
+<rect x="717.17" y="220.09" width="9.96" height="10.91" fill="#00865f" rx="1.8"><title>#57835 affected 13.304s</title></rect>
+<rect x="732.87" y="102.23" width="9.96" height="128.77" fill="#566989" rx="1.8"><title>#57861 full 157.040s</title></rect>
+<rect x="744.83" y="198.07" width="9.96" height="32.93" fill="#00865f" rx="1.8"><title>#57861 affected 40.155s</title></rect>
+<text x="744" y="259" font-size="14" fill="#45566b" text-anchor="middle" font-weight="400">#57861</text>
+<rect x="760.54" y="104.18" width="9.96" height="126.82" fill="#566989" rx="1.8"><title>#57812 full 154.657s</title></rect>
+<rect x="772.50" y="220.84" width="9.96" height="10.16" fill="#00865f" rx="1.8"><title>#57812 affected 12.393s</title></rect>
+<rect x="788.21" y="102.79" width="9.96" height="128.21" fill="#566989" rx="1.8"><title>#57828 full 156.358s</title></rect>
+<rect x="800.17" y="207.69" width="9.96" height="23.31" fill="#00865f" rx="1.8"><title>#57828 affected 28.430s</title></rect>
+<rect x="815.87" y="120.21" width="9.96" height="110.79" fill="#566989" rx="1.8"><title>#57844 full 135.114s</title></rect>
+<rect x="827.83" y="213.40" width="9.96" height="17.60" fill="#00865f" rx="1.8"><title>#57844 affected 21.465s</title></rect>
+<text x="827" y="259" font-size="14" fill="#45566b" text-anchor="middle" font-weight="400">#57844</text>
+<rect x="843.54" y="120.13" width="9.96" height="110.87" fill="#566989" rx="1.8"><title>#57754 full 135.210s</title></rect>
+<rect x="855.50" y="220.61" width="9.96" height="10.39" fill="#00865f" rx="1.8"><title>#57754 affected 12.669s</title></rect>
+<rect x="871.21" y="120.53" width="9.96" height="110.47" fill="#566989" rx="1.8"><title>#57864 full 134.717s</title></rect>
+<rect x="883.17" y="220.20" width="9.96" height="10.80" fill="#00865f" rx="1.8"><title>#57864 affected 13.176s</title></rect>
+<text x="882" y="259" font-size="14" fill="#45566b" text-anchor="middle" font-weight="400">#57864</text>
+</svg>
