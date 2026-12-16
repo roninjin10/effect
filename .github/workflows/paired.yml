@@ -1,0 +1,33 @@
+name: Paired Vitest histories
+on:
+  push:
+    branches: [bench/affected-1216]
+permissions:
+  contents: read
+jobs:
+  compare:
+    name: ${{ matrix.project }} • ${{ matrix.offset }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      max-parallel: 16
+      matrix:
+        project: [effect, t3code]
+        offset: [0, 3, 6, 9, 12, 15, 18, 21, 24, 27]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.14.0
+      - name: Replay three consecutive merges from an excluded parent
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: python3 -u replay.py ${{ matrix.project }} ${{ matrix.offset }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.project }}-${{ matrix.offset }}
+          path: results/
