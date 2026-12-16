@@ -42,6 +42,11 @@ def inventory(path):
  for f in report['testResults']:
   key=os.path.relpath(f['name'],base)
   cases=sorted((a['fullName'],a['status']) for a in f['assertionResults'])
+  for a in f['assertionResults']:
+   if a['status']=='failed':
+    err=dict(report=path.name,file=key,test=a['fullName'],error=str(a.get('failureMessages',''))[:700])
+    print(json.dumps(err),flush=True)
+    with (results/'failures.json').open('a') as log:log.write(json.dumps(err)+'\n')
   if key in rows:raise ValueError('duplicate '+key)
   rows[key]=[f['status'],len(cases),hashlib.sha256(json.dumps(cases).encode()).hexdigest()]
  return rows
