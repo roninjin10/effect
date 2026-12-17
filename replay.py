@@ -6,8 +6,8 @@ results=root/'results';results.mkdir(exist_ok=True)
 out=results/'measurements.jsonl'
 effect=project=='effect'
 fork,tip,version=('roninjin10/effect','ae6ddf87a138ea4f7fb241964c9bbdabee1bd7a9','11.20.0') if effect else ('smithersai/t3code','0148ab9733477985b67779859449aea978fddc49','12.26.0')
-pin='65d06c178a6aaba1f9120eb1a06b925fbc04b9cc'
-setup='pnpm --package=https://codeload.github.com/smithersai/smithers/tar.gz/65d06c178a6aaba1f9120eb1a06b925fbc04b9cc dlx smithers init --write --pin=65d06c178a6aaba1f9120eb1a06b925fbc04b9cc'.split()
+pin='8ce0c0383817dee70be578cf97ce1e4f32d06f11'
+setup='pnpm --package=https://codeload.github.com/smithersai/smithers/tar.gz/8ce0c0383817dee70be578cf97ce1e4f32d06f11 dlx smithers init --write --pin=8ce0c0383817dee70be578cf97ce1e4f32d06f11'.split()
 sp.run(['git','clone','-q','--single-branch','--no-tags','--depth=40','-b','upstream-'+tip[:8],'https://github.com/'+fork+'.git','source'],check=True)
 base=root/'source'
 sp.run(['npm','install','--no-audit','--no-fund','--prefix',str(root/'tools'),'pnpm@'+version],check=True)
@@ -22,12 +22,9 @@ git('switch','-q','--detach',revs[0])
 sp.run(['pnpm',*([] if effect else ['--filter','@t3tools/web...','--filter','@t3tools/monorepo']),'install','--frozen-lockfile','--ignore-scripts','--reporter=append-only'],check=True)
 sp.run(setup,check=True)
 assert git('diff','--name-only')=='package.json'
-git('add','package.json')
-previous=git('commit-tree',git('write-tree'),'-p',revs[0],'-m','Local setup only')
-git('restore','--staged','package.json')
-assert git('diff','--name-only',previous,'--')==''
+previous=revs[0]
 cwd=base if effect else base/'apps/web'
-original=[str(base/'node_modules/.bin/vitest'),'run','--project','effect','--project','effect-isolated'] if effect else [str(base/'node_modules/.bin/vp'),'test','run','--project','unit']
+original=[str(base/'node_modules/.bin/vitest'),'run','--project','effect','--project','effect-isolated','--maxConcurrency=1'] if effect else [str(base/'node_modules/.bin/vp'),'test','run','--project','unit']
 def measure(cmd,folder,log):
  with open(log,'w') as f:
   start=time.monotonic()
@@ -88,7 +85,5 @@ for i,sha in enumerate(revs[1:]):
  (results/(key+'-evidence.json')).write_text(json.dumps(dict(full=current,prior=prior,affected=affected,plan=plan)))
  failed |= bool(code or ac or bc or different or missing or len(current)<300)
  prior=current;code=bc
- git('add','package.json')
- previous=git('commit-tree',git('write-tree'),'-p',sha,'-m','Local setup only')
- git('restore','--staged','package.json')
+ previous=sha
 sys.exit(int(failed))
