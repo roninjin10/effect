@@ -6,8 +6,8 @@ results=root/'results';results.mkdir(exist_ok=True)
 out=results/'measurements.jsonl'
 effect=project=='effect'
 fork,tip,version=('roninjin10/effect','ae6ddf87a138ea4f7fb241964c9bbdabee1bd7a9','11.20.0') if effect else ('smithersai/t3code','0148ab9733477985b67779859449aea978fddc49','12.26.0')
-pin='8ce0c0383817dee70be578cf97ce1e4f32d06f11'
-setup='pnpm --package=https://codeload.github.com/smithersai/smithers/tar.gz/8ce0c0383817dee70be578cf97ce1e4f32d06f11 dlx smithers init --write --pin=8ce0c0383817dee70be578cf97ce1e4f32d06f11'.split()
+pin='27eb5825d992d6c06d846603b174a01789a300ab'
+setup='pnpm --package=https://codeload.github.com/smithersai/smithers/tar.gz/27eb5825d992d6c06d846603b174a01789a300ab dlx smithers init --write --pin=27eb5825d992d6c06d846603b174a01789a300ab'.split()
 sp.run(['git','clone','-q','--single-branch','--no-tags','--depth=40','-b','upstream-'+tip[:8],'https://github.com/'+fork+'.git','source'],check=True)
 base=root/'source'
 sp.run(['npm','install','--no-audit','--no-fund','--prefix',str(root/'tools'),'pnpm@'+version],check=True)
@@ -24,7 +24,7 @@ sp.run(setup,check=True)
 assert git('diff','--name-only')=='package.json'
 previous=revs[0]
 cwd=base if effect else base/'apps/web'
-original=[str(base/'node_modules/.bin/vitest'),'run','--project','effect','--project','effect-isolated','--maxConcurrency=1'] if effect else [str(base/'node_modules/.bin/vp'),'test','run','--project','unit']
+original=[str(base/'node_modules/.bin/vitest'),'run','--project','effect','--project','effect-isolated','--maxConcurrency=1','--testTimeout=30000'] if effect else [str(base/'node_modules/.bin/vp'),'test','run','--project','unit']
 def measure(cmd,folder,log):
  with open(log,'w') as f:
   start=time.monotonic()
@@ -53,7 +53,7 @@ def full(key):
  return secs,code,inventory(path)
 def run(key,rev):
  path=root/(key+'-affected.json');log=results/(key+'-affected.log')
- secs,code=measure(['pnpm','smithers','affected','--explain','--base',rev,'--report',str(path)],base,log)
+ secs,code=measure(['pnpm','smithers','affected','--test-timeout','30000','--explain','--base',rev,'--report',str(path)],base,log)
  info=next((json.loads(line) for line in log.read_text().splitlines() if line.startswith('{"project":')),None)
  if not info:raise ValueError(log.read_text()[-1500:])
  return secs,code,inventory(path),info

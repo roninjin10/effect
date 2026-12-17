@@ -1,4 +1,4 @@
-name: Effect declarations across 30 merged PRs on one worker
+name: Effect on 30 merged PRs with a 30s per-test deadline in both arms
 on:
   push:
     branches: [bench/affected-1216]
@@ -24,7 +24,7 @@ jobs:
           node-version: 26.14.0
       - name: Replay three consecutive merges from an excluded parent
         env:
-          VITEST_MAX_WORKERS: "1"
+          VITEST_MAX_WORKERS: "4"
         run: python3 -u replay.py ${{ matrix.project }} ${{ matrix.offset }}
       - uses: actions/upload-artifact@v4
         if: always()
