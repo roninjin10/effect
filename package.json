@@ -2,7 +2,11 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.20.0",
+  "smithers": {
+    "example": "effect"
+  },
   "scripts": {
+    "smithers": "pnpm --package=https://codeload.github.com/smithersai/smithers/tar.gz/27eb5825d992d6c06d846603b174a01789a300ab dlx smithers",
     "prepare": "node scripts/setup-agents.mjs && effect-tsgo patch",
     "clean": "node scripts/clean.mjs",
     "codegen": "pnpm --recursive --parallel --filter \"./packages/**/*\" run codegen",
